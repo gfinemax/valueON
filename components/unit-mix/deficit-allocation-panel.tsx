@@ -18,18 +18,17 @@ export function DeficitAllocationPanel({ result, isEditMode, onEnabledChange }: 
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 className="font-bold text-slate-900">적자 분담금 배분</h2>
-                    <p className="mt-1 text-xs text-slate-600">차수별 적자 총액은 각 차수의 총 공급면적 비율로 정합니다. 1차는 세대당 균등하게, 2차는 세대별 공급면적에 비례해 부담합니다.</p>
+                    <p className="mt-1 text-xs text-slate-600">1·2차 조합원 {allocation.memberCount}세대 · 공급면적 {allocation.memberArea.toLocaleString("ko-KR")}평 기준으로 배분합니다. 공공임대 건축비는 유지합니다.</p>
                 </div>
                 <div className="flex items-center gap-2">
                     <label htmlFor="allocate-member-deficit" className="text-sm font-medium">{allocation.enabled ? "배분 적용" : "배분 미적용"}</label>
                     <Switch id="allocate-member-deficit" checked={allocation.enabled} disabled={!isEditMode} onCheckedChange={onEnabledChange} />
                 </div>
             </div>
-            <dl className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <dl className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[
                     ["배분 전 적자", formatKrwEok(allocation.deficit)],
-                    ["1차 추가분담금 / 세대", `${formatKoreanCurrency(allocation.firstAdditionalPerHousehold)}원`],
-                    ["2차 추가분담금 / 평", formatKrwMan(allocation.secondAdditionalPerPyung)],
+                    ["추가분담금 / 평", formatKrwMan(allocation.additionalPerPyung)],
                     ["추가분담금 총액", formatKrwEok(allocation.allocatedTotal)],
                     ["배분 후 잔여 적자", formatKrwEok(allocation.remainingDeficit)],
                 ].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-base font-bold" title={value}>{value}</dd></div>)}

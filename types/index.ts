@@ -28,7 +28,7 @@ export interface AnalysisInputs {
   // Unit Mix Data
   unitTypes: UnitType[];
   unitAllocations: UnitAllocation[];
-  allocateDeficitToMembers?: boolean; // 1차는 세대당 균등, 2차는 공급면적 비례로 적자 분담
+  allocateDeficitToMembers?: boolean; // 공급면적 비율로 적자 추가분담금 배분
 
   // 1차 조합원 초기 분양가 (Initial payment)
   initialPayment: number;
@@ -168,8 +168,7 @@ export interface AnalysisResult {
     deficit: number;
     memberArea: number;
     memberCount: number;
-    firstAdditionalPerHousehold: number;
-    secondAdditionalPerPyung: number;
+    additionalPerPyung: number;
     allocatedTotal: number;
     remainingDeficit: number;
   };

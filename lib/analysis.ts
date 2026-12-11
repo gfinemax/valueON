@@ -176,47 +176,21 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   const baseRevenue = totalRevenue;
   const deficit = Math.max(0, totalProjectCost - baseRevenue);
   const enabled = inputs.allocateDeficitToMembers ?? true;
-  const apartmentAreas = new Map(inputs.unitTypes
-    .filter((type) => type.category === "APARTMENT" && type.supplyArea > 0)
-    .map((type) => [type.id, type.supplyArea]));
-  const allocationsById = new Map(inputs.unitAllocations.map((allocation) => [allocation.id, allocation]));
-  const eligibleIds = new Set<string>();
-  let memberArea = 0;
-  let memberCount = 0;
-  let firstMemberArea = 0;
-  let firstMemberCount = 0;
-
-  for (const allocation of memberAllocations) {
-    const area = apartmentAreas.get(allocation.unitTypeId);
-    if (area === undefined || allocation.count <= 0) continue;
-
-    const allocatedArea = allocation.count * area;
-    eligibleIds.add(allocation.id);
-    memberArea += allocatedArea;
-    memberCount += allocation.count;
-    if (allocation.tier === "1st") {
-      firstMemberArea += allocatedArea;
-      firstMemberCount += allocation.count;
-    }
-  }
-
-  // Keep each tier's share of the deficit proportional to its total supply area.
-  // Split the first-tier share equally across its eligible households.
-  const allocatedTotal = enabled && memberArea > 0 ? deficit : 0;
-  const areaRate = memberArea > 0 ? allocatedTotal / memberArea : 0;
-  const firstAdditionalPerHousehold = firstMemberCount > 0 ? areaRate * firstMemberArea / firstMemberCount : 0;
-  const secondAdditionalPerPyung = memberCount > firstMemberCount ? areaRate : 0;
+  const eligibleAllocations = inputs.unitAllocations.filter((allocation) =>
+    (allocation.tier === "1st" || allocation.tier === "2nd")
+    && allocation.count > 0
+    && inputs.unitTypes.some((type) => type.id === allocation.unitTypeId && type.category === "APARTMENT" && type.supplyArea > 0));
+  const eligibleIds = new Set(eligibleAllocations.map((allocation) => allocation.id));
+  const memberArea = eligibleAllocations.reduce((sum, allocation) => sum + allocation.count * getUnitArea(allocation.unitTypeId), 0);
+  const memberCount = eligibleAllocations.reduce((sum, allocation) => sum + allocation.count, 0);
+  const additionalPerPyung = enabled && memberArea > 0 ? deficit / memberArea : 0;
+  const allocatedTotal = additionalPerPyung > 0 ? deficit : 0;
   calculatedUnitPricing.forEach((pricing) => {
-    const allocation = allocationsById.get(pricing.allocationId);
+    const allocation = inputs.unitAllocations.find((item) => item.id === pricing.allocationId);
     pricing.baseTotalPrice = pricing.totalPrice;
     pricing.basePricePerPyung = pricing.pricePerPyung;
-    pricing.additionalContribution = 0;
-    if (eligibleIds.has(pricing.allocationId)) {
-      pricing.additionalContribution = pricing.tier === "1st"
-        ? firstAdditionalPerHousehold
-        : pricing.supplyArea * secondAdditionalPerPyung;
-    }
-    pricing.additionalPricePerPyung = pricing.supplyArea > 0 ? pricing.additionalContribution / pricing.supplyArea : 0;
+    pricing.additionalPricePerPyung = eligibleIds.has(pricing.allocationId) ? additionalPerPyung : 0;
+    pricing.additionalContribution = pricing.supplyArea * pricing.additionalPricePerPyung;
     pricing.totalPrice += pricing.additionalContribution;
     pricing.pricePerPyung += pricing.additionalPricePerPyung;
     pricing.revenueContribution = pricing.totalPrice * (allocation?.count ?? 0);
@@ -224,17 +198,7 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   totalRevenue = baseRevenue + allocatedTotal;
 
   return {
-    deficitAllocation: {
-      enabled,
-      baseRevenue,
-      deficit,
-      memberArea,
-      memberCount,
-      firstAdditionalPerHousehold,
-      secondAdditionalPerPyung,
-      allocatedTotal,
-      remainingDeficit: deficit - allocatedTotal,
-    },
+    deficitAllocation: { enabled, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },
     totalProjectCost,
     costPerPyung,
     estimatedPrices: {
