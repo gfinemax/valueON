@@ -11,8 +11,9 @@ import { Plus, Trash2, GripVertical, PanelRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { formatKoreanCurrency, formatKrwEok, formatKrwMan, formatKrwThousands, parseKoreanMoney } from "@/utils/currency";
+import { formatKoreanCurrency, formatKrwEok, formatKrwThousands, parseKoreanMoney } from "@/utils/currency";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DeficitAllocationSwitch } from "@/components/unit-mix/deficit-allocation-panel";
 
 type MiscIncomeSample = {
     name: string;
@@ -27,6 +28,7 @@ interface IncomeCategorySectionProps {
     unitPricing?: AnalysisResult["unitPricing"];
     onUpdateAllocation: (id: string, field: keyof UnitAllocation, value: number | string) => void;
     isEditMode?: boolean;
+    deficitAllocation?: { enabled: boolean; onEnabledChange: (enabled: boolean) => void };
     summaryContent?: ReactNode;
     incomeCategoryMetadata?: IncomeCategoryMetadata[];
     onUpdateCategoryTitle?: (id: string, title: string) => void;
@@ -178,6 +180,7 @@ export function IncomeCategorySection({
     unitPricing,
     onUpdateAllocation,
     isEditMode = true,
+    deficitAllocation,
     summaryContent,
     incomeCategoryMetadata,
     onUpdateCategoryTitle,
@@ -495,6 +498,12 @@ export function IncomeCategorySection({
                                 <TooltipContent side="left">상세 패널 닫기</TooltipContent>
                             </Tooltip>
                         </div>
+                        {deficitAllocation && (selectedCategory.id === "member1" || selectedCategory.id === "member2") && (
+                            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <DeficitAllocationSwitch {...deficitAllocation} isEditMode={isEditMode} />
+                                <span className="text-xs text-slate-500">{deficitAllocation.enabled ? "1·2차 조합원에 적용 중" : "기본 단가로 계산 중"}</span>
+                            </div>
+                        )}
                     </div>
 
                     <div className="rounded-b-xl bg-slate-50/60 p-4">
@@ -505,6 +514,7 @@ export function IncomeCategorySection({
                                         key={row.allocation.id}
                                         row={row}
                                         isEditMode={isEditMode}
+                                        deficitAllocationEnabled={deficitAllocation?.enabled ?? false}
                                         onUpdateAllocation={onUpdateAllocation}
                                         onUpdateUnitTypeName={onUpdateUnitTypeName}
                                         onDeleteAllocation={onDeleteAllocation}
@@ -585,12 +595,14 @@ export function IncomeCategorySection({
 function IncomeDetailRow({
     row,
     isEditMode,
+    deficitAllocationEnabled,
     onUpdateAllocation,
     onUpdateUnitTypeName,
     onDeleteAllocation,
 }: {
     row: IncomeRow;
     isEditMode: boolean;
+    deficitAllocationEnabled: boolean;
     onUpdateAllocation: (id: string, field: keyof UnitAllocation, value: number | string) => void;
     onUpdateUnitTypeName?: (id: string, name: string) => void;
     onDeleteAllocation?: (id: string) => void;
@@ -665,18 +677,24 @@ function IncomeDetailRow({
                         />
                     ) : (
                         <div className="text-right text-sm font-semibold text-slate-700">
-                            {isMiscIncome ? formatKrwThousands(row.pricePerPyung) : formatKrwMan(row.pricePerPyung)}
+                            {isMiscIncome ? formatKrwThousands(row.pricePerPyung) : `${formatKoreanCurrency(row.pricePerPyung)}원`}
                         </div>
                     )}
                 </div>
             </div>
 
-            {row.unitType.category === "APARTMENT" && (row.allocation.tier === "1st" || row.allocation.tier === "2nd") && (
+            {(row.unitType.category ?? "APARTMENT") === "APARTMENT" && (row.allocation.tier === "1st" || row.allocation.tier === "2nd") && (
                 <dl className="mt-3 space-y-1 rounded-md bg-slate-50 p-3 text-xs">
-                    <div className="flex justify-between gap-2"><dt>기본 분담금 / 세대</dt><dd>{formatKoreanCurrency(row.baseTotalPrice)}원</dd></div>
-                    <div className="flex justify-between gap-2 text-amber-700"><dt>적자 추가분담금 / 세대</dt><dd>{formatKoreanCurrency(row.additionalContribution)}원</dd></div>
-                    <div className="flex justify-between gap-2 font-bold"><dt>최종 분담금 / 세대</dt><dd>{formatKoreanCurrency(row.totalPrice)}원</dd></div>
-                    <div className="flex justify-between gap-2 text-slate-500"><dt>최종 평당 단가</dt><dd>{formatKrwMan(row.finalPricePerPyung)}</dd></div>
+                    {deficitAllocationEnabled && (
+                        <>
+                            <div className="flex justify-between gap-2"><dt>기본 분담금 / 세대</dt><dd>{formatKoreanCurrency(row.baseTotalPrice)}원</dd></div>
+                            <div className="flex justify-between gap-2 text-amber-700"><dt>적자 추가분담금 / 세대</dt><dd>{formatKoreanCurrency(row.additionalContribution)}원</dd></div>
+                        </>
+                    )}
+                    <div className="flex justify-between gap-2 font-bold"><dt>{deficitAllocationEnabled ? "최종 분담금 / 세대" : "분담금 / 세대"}</dt><dd>{formatKoreanCurrency(row.totalPrice)}원</dd></div>
+                    {deficitAllocationEnabled && (
+                        <div className="flex justify-between gap-2 text-slate-500"><dt>최종 평당 단가</dt><dd>{formatKoreanCurrency(row.finalPricePerPyung)}원</dd></div>
+                    )}
                 </dl>
             )}
 
@@ -697,21 +715,23 @@ function IncomeDetailRow({
 }
 
 function MoneyInput({ id, value, onChange }: { id: string; value: number; onChange: (value: number) => void }) {
-    const [localValue, setLocalValue] = useState(formatKoreanCurrency(value));
+    const [draft, setDraft] = useState<string | null>(null);
 
     const handleBlur = () => {
-        const parsed = parseKoreanMoney(localValue);
-        onChange(parsed);
-        setLocalValue(formatKoreanCurrency(parsed));
+        if (draft !== null) {
+            const parsed = parseKoreanMoney(draft);
+            if (Number.isFinite(parsed) && parsed !== value) onChange(parsed);
+        }
+        setDraft(null);
     };
 
     return (
         <Input
             id={id}
             className="h-8 text-right text-sm"
-            value={localValue}
-            onChange={(event) => setLocalValue(event.target.value)}
-            onFocus={() => setLocalValue(value > 0 ? String(value) : "")}
+            value={draft ?? formatKoreanCurrency(value)}
+            onChange={(event) => setDraft(event.target.value)}
+            onFocus={() => setDraft(value > 0 ? String(value) : "")}
             onBlur={handleBlur}
             onKeyDown={(event) => {
                 if (event.key === "Enter") {

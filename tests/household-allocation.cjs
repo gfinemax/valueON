@@ -126,6 +126,22 @@ const offResult = calculateAnalysisResult(allocationOff);
 assert.equal(offResult.totalRevenue,338262000000);
 assert.equal(offResult.deficitAllocation.remainingDeficit,20160000000);
 assert.ok(offResult.unitPricing.every(p=>p.additionalContribution===0));
+const manualPriceInputs = {
+    ...allocationOff,
+    unitAllocations: allocationOff.unitAllocations.map(a => a.id === 'alloc-49a-1st'
+        ? { ...a, targetPricePerPyung: 4000 }
+        : a),
+};
+const manualResult = calculateAnalysisResult(manualPriceInputs);
+const manual49 = manualResult.unitPricing.find(p => p.allocationId === 'alloc-49a-1st');
+assert.equal(manual49.baseTotalPrice, 72000);
+assert.equal(manual49.totalPrice, 72000);
+assert.equal(manual49.revenueContribution, 936000);
+assert.equal(manualResult.totalRevenue, offResult.totalRevenue - 810000000 * 13 + 936000);
+const automaticResult = calculateAnalysisResult({ ...manualPriceInputs, allocateDeficitToMembers: true });
+const automatic49 = automaticResult.unitPricing.find(p => p.allocationId === 'alloc-49a-1st');
+assert.equal(automatic49.baseTotalPrice, manual49.totalPrice);
+assert.ok(automatic49.totalPrice > manual49.totalPrice);
 const reloadedOff = normalizeInputs(JSON.parse(JSON.stringify(allocationOff)));
 assert.equal(reloadedOff.allocateDeficitToMembers,false);
 assert.equal(calculateAnalysisResult(reloadedOff).totalRevenue,338262000000);

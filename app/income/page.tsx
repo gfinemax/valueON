@@ -87,6 +87,10 @@ export default function IncomePage() {
                     onUpdateUnitTypeName={updateUnitTypeName}
                     unitPricing={result.unitPricing}
                     isEditMode={isEditMode}
+                    deficitAllocation={result.deficitAllocation && {
+                        enabled: result.deficitAllocation.enabled,
+                        onEnabledChange: setDeficitAllocationEnabled,
+                    }}
                     onAddMiscIncomeItem={addMiscIncomeItem}
                     summaryContent={
                         <UnitMixStats
