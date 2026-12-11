@@ -5,7 +5,7 @@ import type {
     KeyboardEvent as ReactKeyboardEvent,
     PointerEvent as ReactPointerEvent,
 } from "react";
-import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AnalysisResult, IncomeCategoryId, IncomeCategoryMetadata, MemberTier, UnitAllocation, UnitType } from "@/types";
 import { Plus, Trash2, GripVertical, PanelRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -596,6 +596,7 @@ function IncomeDetailRow({
     onDeleteAllocation?: (id: string) => void;
 }) {
     const isMiscIncome = row.unitType.category === 'MISC';
+    const priceInputId = useId();
 
     return (
         <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
@@ -621,9 +622,8 @@ function IncomeDetailRow({
                     </p>
                 </div>
                 <div className="text-right flex flex-col items-end gap-1">
-                    <div className="text-base font-extrabold text-slate-950">
-                        {formatKrwEok(row.revenue)}
-                    </div>
+                    <div className="text-xs text-slate-500">{isMiscIncome ? '항목 합계' : '평형 합계'}</div>
+                    <div className="text-base font-extrabold text-slate-950">{formatKrwEok(row.revenue)}</div>
                     {isEditMode && (
                         <Button
                             variant="ghost"
@@ -656,9 +656,10 @@ function IncomeDetailRow({
                 </div>
 
                 <div>
-                    <label className="mb-1 block text-xs text-slate-500">{isMiscIncome ? '금액' : '기본 평당 단가'}</label>
+                    <label htmlFor={isEditMode ? priceInputId : undefined} className="mb-1 block text-xs text-slate-500">{isMiscIncome ? '금액' : '기본 평당 단가 (원/평)'}</label>
                     {isEditMode ? (
                         <MoneyInput
+                            id={priceInputId}
                             value={row.pricePerPyung}
                             onChange={(value) => onUpdateAllocation(row.allocation.id, "targetPricePerPyung", value)}
                         />
@@ -695,7 +696,7 @@ function IncomeDetailRow({
     );
 }
 
-function MoneyInput({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+function MoneyInput({ id, value, onChange }: { id: string; value: number; onChange: (value: number) => void }) {
     const [localValue, setLocalValue] = useState(formatKoreanCurrency(value));
 
     const handleBlur = () => {
@@ -706,6 +707,7 @@ function MoneyInput({ value, onChange }: { value: number; onChange: (value: numb
 
     return (
         <Input
+            id={id}
             className="h-8 text-right text-sm"
             value={localValue}
             onChange={(event) => setLocalValue(event.target.value)}

@@ -88,7 +88,8 @@ const duplicated = { ...inputs, unitAllocations: [...inputs.unitAllocations, { .
 const consolidated = updateHouseholdCountInInputs(duplicated, 'unit-49a', '1st', 15);
 assert.equal(consolidated.unitAllocations.filter(a => a.unitTypeId === 'unit-49a' && a.tier === '1st').reduce((sum,a) => sum+a.count,0),15);
 // Actual project deficit is recovered from original prices, including rental
-// income, then allocated only to apartment members by supply area.
+// income. The tiers share the deficit by total supply area, then the first
+// tier splits its share equally across households.
 const deficitInputs = {
     ...structuredClone(inputs),
     advancedCategories: [{ id: 'test-cost', title: '사업비', items: [{ id: 'cost', name: '사업비', amount: 358422000000, calculationBasis: 'fixed' }] }],
@@ -101,7 +102,10 @@ assert.equal(deficitResult.deficitAllocation.memberArea,6788);
 assert.equal(deficitResult.deficitAllocation.memberCount,244);
 assert.equal(deficitResult.totalRevenue,358422000000);
 assert.equal(deficitResult.deficitAllocation.remainingDeficit,0);
-assert.equal(deficitResult.deficitAllocation.additionalPerPyung,20160000000/6788);
+const areaRate = 20160000000 / 6788;
+const expectedFirstContribution = areaRate * 4163 / 150;
+assert.equal(deficitResult.deficitAllocation.firstAdditionalPerHousehold, expectedFirstContribution);
+assert.equal(deficitResult.deficitAllocation.secondAdditionalPerPyung, areaRate);
 assert.equal(JSON.stringify(deficitInputs),originalInputsJson);
 let additionalSum = 0;
 let finalRevenueSum = 0;
@@ -114,13 +118,29 @@ for (const allocation of deficitInputs.unitAllocations) {
         assert.equal(pricing.pricePerPyung,13000000);
     } else {
         assert.equal(pricing.basePricePerPyung,allocation.tier==='1st'?45000000:55000000);
-        assert.ok(Math.abs(pricing.additionalContribution - pricing.supplyArea*20160000000/6788)<0.001);
+        const expectedContribution = allocation.tier === '1st' ? expectedFirstContribution : pricing.supplyArea * areaRate;
+        assert.equal(pricing.additionalContribution, expectedContribution);
+        assert.ok(Math.abs(pricing.pricePerPyung - pricing.totalPrice / pricing.supplyArea) < 0.001);
     }
 }
 assert.ok(Math.abs(additionalSum-20160000000)<0.001);
 assert.ok(Math.abs(finalRevenueSum-deficitResult.totalRevenue)<0.001);
 assert.equal(deficitResult.estimatedPrices.type59,deficitResult.unitPricing.find(p=>p.allocationId==='alloc-59a-1st').totalPrice);
 assert.deepEqual(calculateAnalysisResult(deficitInputs),deficitResult);
+const lowBasePrices = {
+    ...deficitInputs,
+    unitAllocations: deficitInputs.unitAllocations.map(allocation => allocation.tier === '1st'
+        ? { ...allocation, targetPricePerPyung: 4000 }
+        : allocation),
+};
+const lowBasePricing = calculateAnalysisResult(lowBasePrices).unitPricing;
+const first49 = lowBasePricing.find(pricing => pricing.allocationId === 'alloc-49a-1st');
+const first59 = lowBasePricing.find(pricing => pricing.allocationId === 'alloc-59a-1st');
+const first84 = lowBasePricing.find(pricing => pricing.allocationId === 'alloc-84a-1st');
+assert.equal(first49.baseTotalPrice, 72000);
+assert.equal(first59.baseTotalPrice, 100000);
+assert.equal(first59.totalPrice - first49.totalPrice, 28000);
+assert.equal(first84.totalPrice - first49.totalPrice, 64000);
 const allocationOff = { ...deficitInputs, allocateDeficitToMembers:false };
 const offResult = calculateAnalysisResult(allocationOff);
 assert.equal(offResult.totalRevenue,338262000000);
