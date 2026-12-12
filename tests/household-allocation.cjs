@@ -20,9 +20,40 @@ function load(relative) {
 }
 const { defaultValues, householdPreset } = load('constants/defaultValues.ts');
 const { calculateAnalysisResult } = load('lib/analysis.ts');
-const { applyHouseholdPresetToInputs, updateHouseholdCountInInputs, updateHouseholdSupplyArea } = load('lib/household-allocation.ts');
+const { applyHouseholdPresetToInputs, updateHouseholdCountInInputs, updateHouseholdSupplyArea, getHouseholdScenarios, snapshotHouseholds, updateHouseholdScenario } = load('lib/household-allocation.ts');
 const { normalizeInputs } = load('hooks/useCalculator.ts');
 const inputs = structuredClone(defaultValues);
+const scenarios = getHouseholdScenarios(inputs);
+assert.equal(scenarios.activeId, 'baseline');
+assert.equal(scenarios.plans.baseline.locked, true);
+assert.equal(Object.keys(scenarios.plans).length, 3);
+const customized = updateHouseholdSupplyArea(updateHouseholdCountInInputs(inputs, 'unit-49a', '1st', 21), 'unit-49a', 21);
+const draft = { ...scenarios.plans.alternative1, ...snapshotHouseholds(customized), name: '공급면적 조정안' };
+assert.equal(updateHouseholdScenario(inputs, { type: 'save', id: 'baseline', plan: draft }), inputs);
+const savedScenario = updateHouseholdScenario(inputs, { type: 'save', id: 'alternative1', plan: draft });
+assert.equal(savedScenario.unitAllocations, inputs.unitAllocations);
+assert.equal(savedScenario.projectTarget.totalHouseholds, 262);
+const lockedScenario = updateHouseholdScenario(savedScenario, { type: 'lock', id: 'alternative1', locked: true });
+assert.equal(updateHouseholdScenario(lockedScenario, { type: 'save', id: 'alternative1', plan: scenarios.plans.alternative2 }), lockedScenario);
+const withEditedPrice = {
+    ...lockedScenario,
+    unitAllocations: lockedScenario.unitAllocations.map((item) =>
+        item.unitTypeId === 'unit-49a' && item.tier === '1st' ? { ...item, targetPricePerPyung: 48000000 } : item),
+};
+const appliedScenario = updateHouseholdScenario(withEditedPrice, { type: 'apply', id: 'alternative1' });
+assert.equal(appliedScenario.householdScenarios.activeId, 'alternative1');
+assert.equal(appliedScenario.projectTarget.totalHouseholds, 270);
+assert.equal(appliedScenario.unitAllocations.find((item) => item.unitTypeId === 'unit-49a' && item.tier === '1st').targetPricePerPyung, 48000000);
+const reopenedScenario = normalizeInputs(JSON.parse(JSON.stringify(appliedScenario)));
+assert.equal(reopenedScenario.unitTypes.find((type) => type.id === 'unit-49a').supplyArea, 21);
+assert.equal(reopenedScenario.householdScenarios.plans.alternative1.locked, true);
+const presetSaved = updateHouseholdScenario(reopenedScenario, {
+    type: 'save', id: 'alternative2',
+    plan: { ...scenarios.plans.alternative2, ...snapshotHouseholds(applyHouseholdPresetToInputs(inputs)), usePresetPrices: true },
+});
+const presetApplied = updateHouseholdScenario(presetSaved, { type: 'apply', id: 'alternative2' });
+assert.equal(presetApplied.projectTarget.totalHouseholds, 262);
+assert.equal(presetApplied.unitAllocations.find((item) => item.unitTypeId === 'unit-49a' && item.tier === '1st').targetPricePerPyung, 45000000);
 const result = calculateAnalysisResult(inputs);
 assert.equal(inputs.projectTarget.totalHouseholds, 262);
 assert.equal(inputs.unitAllocations.filter(a => a.tier === '1st').reduce((s,a) => s+a.count,0),150);

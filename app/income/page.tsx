@@ -20,10 +20,9 @@ export default function IncomePage() {
     const {
         inputs,
         updateUnitAllocation,
-        applyHouseholdPreset,
+        changeHouseholdScenario,
         setDeficitAllocationEnabled,
-        updateHouseholdCount,
-        updateSupplyArea,
+        isLoaded,
         updateIncomeCategoryTitle,
         updateIncomeCategoryNote,
         updateUnitTypeName,
@@ -58,14 +57,15 @@ export default function IncomePage() {
 
             <div className="p-4 space-y-4 max-w-7xl mx-auto">
                 {/* Collapsible Configuration Panel */}
-                {isEditMode && showConfig && (
-                    <UnitConfigPanel
-                        unitTypes={inputs.unitTypes}
-                        allocations={inputs.unitAllocations}
-                        onApplyPreset={applyHouseholdPreset}
-                        onUpdateCount={updateHouseholdCount}
-                        onUpdateSupplyArea={updateSupplyArea}
-                    />
+                {isEditMode && showConfig && !isLoaded && (
+                    <p role="status" className="rounded-xl border p-4 text-sm text-muted-foreground">
+                        세대 배분안을 불러오는 중입니다.
+                    </p>
+                )}
+                {isLoaded && (
+                    <div hidden={!isEditMode || !showConfig}>
+                        <UnitConfigPanel inputs={inputs} onChange={changeHouseholdScenario} />
+                    </div>
                 )}
 
                 <DeficitAllocationPanel

@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
-import { AnalysisInputs, CostCategory, CostItem, FundingCategory, FundingPlanItem, MemberTier, UnitAllocation, UnitType } from "@/types";
-import { applyHouseholdPresetToInputs, updateHouseholdCountInInputs, updateHouseholdSupplyArea } from "@/lib/household-allocation";
+import { AnalysisInputs, CostCategory, CostItem, FundingCategory, FundingPlanItem, HouseholdScenarioAction, MemberTier, UnitAllocation, UnitType } from "@/types";
+import { applyHouseholdPresetToInputs, updateHouseholdScenario } from "@/lib/household-allocation";
 import { defaultValues } from "@/constants/defaultValues";
 import { calculateAnalysisResult } from "@/lib/analysis";
 import { recommendCalculationBasis } from "@/utils/calculation-basis";
@@ -175,7 +175,7 @@ function normalizeInputs(
         const savedType = savedUnitTypes.find((type) => type.id === defaultType.id);
         const mergedType = savedType ? { ...defaultType, ...savedType } : defaultType;
         // Replace the previous temporary 49A supply area in saved projects.
-        return (mergedType.id === "unit-49a" || mergedType.id === "rental-49a") && mergedType.supplyArea === 21
+        return !inputs.householdScenarios && (mergedType.id === "unit-49a" || mergedType.id === "rental-49a") && mergedType.supplyArea === 21
             ? { ...mergedType, supplyArea: 18 }
             : mergedType;
     });
@@ -620,11 +620,8 @@ export function useCalculator() {
     const setDeficitAllocationEnabled = (enabled: boolean) =>
         setInputs((prev) => ({ ...prev, allocateDeficitToMembers: enabled }));
 
-    const applyHouseholdPreset = () => setInputs(applyHouseholdPresetToInputs);
-    const updateHouseholdCount = (unitTypeId: string, tier: MemberTier, value: number) =>
-        setInputs((prev) => updateHouseholdCountInInputs(prev, unitTypeId, tier, value));
-    const updateSupplyArea = (unitTypeId: string, area: number) =>
-        setInputs((prev) => updateHouseholdSupplyArea(prev, unitTypeId, area));
+    const changeHouseholdScenario = (action: HouseholdScenarioAction) =>
+        setInputs((previous) => updateHouseholdScenario(previous, action));
 
     // Update unit type total units and redistribute allocations proportionally
     const updateUnitTypeTotalUnits = (unitTypeId: string, newTotal: number) => {
@@ -1057,10 +1054,9 @@ export function useCalculator() {
         deleteUnitAllocation,
         updateUnitAllocation,
         updateUnitTypeTotalUnits,
-        applyHouseholdPreset,
+        changeHouseholdScenario,
+        isLoaded,
         setDeficitAllocationEnabled,
-        updateHouseholdCount,
-        updateSupplyArea,
         addFundingPlanItem,
         updateFundingPlanItem,
         removeFundingPlanItem,

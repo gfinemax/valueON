@@ -1,61 +1,273 @@
-"use client";
+﻿"use client";
 
-import { UnitType, UnitAllocation, MemberTier } from "@/types";
-import { Input } from "@/components/ui/input";
+import { useState } from "react";
+import { Lock, LockOpen } from "lucide-react";
+import { Tabs } from "radix-ui";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+    applyHouseholdPresetToInputs, getHouseholdScenarios, snapshotHouseholds,
+    updateHouseholdCountInInputs, updateHouseholdSupplyArea,
+} from "@/lib/household-allocation";
+import type { AnalysisInputs, HouseholdScenario, HouseholdScenarioAction, HouseholdScenarioId, MemberTier, UnitType } from "@/types";
 
-interface UnitConfigPanelProps {
-    unitTypes: UnitType[];
-    allocations: UnitAllocation[];
-    onApplyPreset: () => void;
-    onUpdateCount: (unitTypeId: string, tier: MemberTier, count: number) => void;
-    onUpdateSupplyArea: (unitTypeId: string, area: number) => void;
+const ids: HouseholdScenarioId[] = ["baseline", "alternative1", "alternative2"];
+const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 });
+const sticky = "sticky left-0 z-10 whitespace-nowrap bg-white px-3 py-2 text-left text-slate-900";
+const calculated = "bg-slate-100 px-3 py-2 text-center font-semibold text-slate-800";
+
+function summarize({ unitTypes, unitAllocations }: ReturnType<typeof snapshotHouseholds>) {
+    const rentalIds = new Set(unitTypes.filter((type) => type.category === "RENTAL").map((type) => type.id));
+    const totals = { first: 0, second: 0, general: 0, rental: 0, total: 0 };
+    for (const allocation of unitAllocations) {
+        if (rentalIds.has(allocation.unitTypeId)) totals.rental += allocation.count;
+        else if (allocation.tier === "1st") totals.first += allocation.count;
+        else if (allocation.tier === "2nd") totals.second += allocation.count;
+        else totals.general += allocation.count;
+        totals.total += allocation.count;
+    }
+    return totals;
 }
 
-export function UnitConfigPanel({ unitTypes, allocations, onApplyPreset, onUpdateCount, onUpdateSupplyArea }: UnitConfigPanelProps) {
-    const count = (id: string, tier?: MemberTier) => allocations.filter((allocation) => allocation.unitTypeId === id && (!tier || allocation.tier === tier)).reduce((sum, allocation) => sum + allocation.count, 0);
-    const apartments = unitTypes.filter((type) => type.category === "APARTMENT");
-    const rentals = unitTypes.filter((type) => type.category === "RENTAL");
-    const rows = apartments.map((type) => {
-        const rental = rentals.find((item) => item.id === type.id.replace("unit-", "rental-"));
-        return { type, rental, first: count(type.id, "1st"), second: count(type.id, "2nd"), general: count(type.id, "General"), rentalCount: rental ? count(rental.id) : 0 };
-    });
-    const unmatchedRentals = rentals.filter((type) => !rows.some((row) => row.rental?.id === type.id));
-    const totals = rows.reduce((sum, row) => ({ first: sum.first + row.first, second: sum.second + row.second, general: sum.general + row.general, rental: sum.rental + row.rentalCount }), { first: 0, second: 0, general: 0, rental: unmatchedRentals.reduce((sum, type) => sum + count(type.id), 0) });
-    const showGeneral = totals.general > 0;
-    const renderCount = (type: UnitType, tier: MemberTier, value: number, label: string) => (
-        <Input type="number" min={0} step={1} aria-label={`${type.name} ${label} 세대수`} className="h-8 w-20 text-center" value={value} onChange={(event) => onUpdateCount(type.id, tier, Number(event.target.value))} />
-    );
+function allocationValues({ unitTypes, unitAllocations }: ReturnType<typeof snapshotHouseholds>, includePrices?: boolean) {
+    const areas = unitTypes.map(({ id, supplyArea }) => JSON.stringify([id, supplyArea])).sort();
+    const counts = unitAllocations.map(({ id, count, targetPricePerPyung, fixedTotalPrice }) =>
+        JSON.stringify(includePrices ? [id, count, targetPricePerPyung, fixedTotalPrice] : [id, count])).sort();
+    return JSON.stringify([areas, counts]);
+}
+
+function SupplyAreaInput({ type, onChange }: { type: UnitType; onChange: (area: number) => void }) {
+    const [text, setText] = useState<string | null>(null);
     return (
-        <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-semibold">세대 배분 설정 · 총 {totals.first + totals.second + totals.general + totals.rental}세대</h2>
-                <Button type="button" variant="outline" onClick={onApplyPreset}>제공 배분표 적용</Button>
+        <Input type="number" min={0.01} step="any" aria-label={type.name + " 공급면적(평)"}
+            className="mx-auto h-8 w-24 text-center tabular-nums" value={text ?? type.supplyArea}
+            onChange={(event) => {
+                setText(event.target.value);
+                const area = Number(event.target.value);
+                if (Number.isFinite(area) && area > 0) onChange(area);
+            }}
+            onBlur={() => setText(null)} />
+    );
+}
+
+export function UnitConfigPanel({ inputs, onChange }: {
+    inputs: AnalysisInputs;
+    onChange: (action: HouseholdScenarioAction) => void;
+}) {
+    const { activeId, plans } = getHouseholdScenarios(inputs);
+    const [selected, setSelected] = useState<HouseholdScenarioId>(activeId);
+    const [drafts, setDrafts] = useState<Partial<Record<HouseholdScenarioId, HouseholdScenario>>>({});
+    const [copyFrom, setCopyFrom] = useState<HouseholdScenarioId>("baseline");
+    const [confirmation, setConfirmation] = useState<"preset" | "apply" | null>(null);
+    const [notice, setNotice] = useState("");
+    const saved = plans[selected];
+    const draft = drafts[selected];
+    const plan = draft ?? saved;
+    const totals = summarize(plan);
+    const currentSnapshot = snapshotHouseholds(inputs);
+    const current = summarize(currentSnapshot);
+    const activePlan = plans[activeId];
+    const activeMatchesSaved = allocationValues(currentSnapshot, activePlan.usePresetPrices)
+        === allocationValues(activePlan, activePlan.usePresetPrices);
+    const setDraft = (next?: HouseholdScenario) => {
+        setDrafts((previous) => ({ ...previous, [selected]: next }));
+        setNotice("");
+    };
+    const edit = (next: HouseholdScenario) => {
+        if (!saved.locked) setDraft(next);
+    };
+    const changeTable = (update: (value: AnalysisInputs) => AnalysisInputs) =>
+        edit({ ...plan, ...snapshotHouseholds(update({ ...inputs, unitTypes: plan.unitTypes, unitAllocations: plan.unitAllocations })) });
+    const count = (id: string, tier?: MemberTier) => plan.unitAllocations.reduce((sum, allocation) =>
+        sum + (allocation.unitTypeId === id && (!tier || allocation.tier === tier) ? allocation.count : 0), 0);
+    const apartments = plan.unitTypes.filter((type) => type.category === "APARTMENT");
+    const rentals = plan.unitTypes.filter((type) => type.category === "RENTAL");
+    const matchingRental = (type: UnitType) => rentals.find((rental) => rental.id === type.id.replace(/^unit-/, "rental-"));
+    const extraRentals = rentals.filter((rental) => !apartments.some((type) => matchingRental(type)?.id === rental.id));
+    const showGeneral = totals.general > 0;
+    const renderCount = (type: UnitType, tier: MemberTier, value: number, label: string) => {
+        const rental = type.category === "RENTAL";
+        const otherCount = rental ? count(type.id) - count(type.id, tier) : 0;
+        return saved.locked ? number.format(value) : (
+            <Input type="number" min={otherCount} step={1} aria-label={type.name + " " + label + " 세대수"}
+                className="mx-auto h-8 w-20 text-center tabular-nums" value={value}
+                onChange={(event) => changeTable((data) => updateHouseholdCountInInputs(
+                    data, type.id, tier, Number(event.target.value) - otherCount,
+                ))} />
+        );
+    };
+    const renderArea = (type: UnitType) => saved.locked ? number.format(type.supplyArea) : (
+        <SupplyAreaInput key={selected + type.id} type={type}
+            onChange={(area) => changeTable((data) => updateHouseholdSupplyArea(data, type.id, area))} />
+    );
+    const apply = () => {
+        if (confirmation === "preset") {
+            edit({ ...plan, ...snapshotHouseholds(applyHouseholdPresetToInputs(inputs)), usePresetPrices: true });
+        } else if (!draft) {
+            onChange({ type: "apply", id: selected });
+            setNotice(saved.name + "을 계산에 적용했습니다.");
+        }
+        setConfirmation(null);
+    };
+
+    return (
+        <section className="rounded-xl border border-slate-200 bg-white p-4 text-slate-900 sm:p-5">
+            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-lg font-semibold">세대 배분 설정</h2>
+                <p className="text-sm text-slate-600">계산 적용 중 <strong>{activePlan.name}</strong> · {number.format(current.total)}세대
+                    {!activeMatchesSaved && " · 저장본과 다름"}</p>
             </div>
-            <p className="mb-3 text-xs text-slate-500">배분표 적용 시 아파트·공공임대 세대수와 평당가를 교체합니다. 1차 4,500만원 · 2차 5,500만원 · 공공임대 건축비 1,300만원/평 (토지비 제외)</p>
-            <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                    <caption className="sr-only">평형별 공공임대 및 조합원 세대 배분</caption>
-                    <thead><tr className="border-b text-left">{["구분", "공급면적(평)", "전체 세대수", "공공임대", "조합원분", "1차 조합원", "2차 조합원", ...(showGeneral ? ["일반분양"] : [])].map((label) => <th key={label} scope="col" className="whitespace-nowrap p-2">{label}</th>)}</tr></thead>
-                    <tbody>
-                        {rows.map(({ type, rental, first, second, general, rentalCount }) => (
-                            <tr key={type.id} className="border-b">
-                                <th scope="row" className="whitespace-nowrap p-2 text-left">{type.name}</th>
-                                <td className="p-2"><Input type="number" min={0.01} step={0.01} aria-label={`${type.name} 공급면적 평`} className="h-8 w-20" value={type.supplyArea} onChange={(event) => onUpdateSupplyArea(type.id, Number(event.target.value))} /></td>
-                                <td className="p-2">{first + second + general + rentalCount}</td>
-                                <td className="p-2">{rental ? renderCount(rental, "General", rentalCount, "공공임대") : "—"}</td>
-                                <td className="p-2">{first + second}</td>
-                                <td className="p-2">{renderCount(type, "1st", first, "1차 조합원")}</td>
-                                <td className="p-2">{renderCount(type, "2nd", second, "2차 조합원")}</td>
-                                {showGeneral && <td className="p-2">{renderCount(type, "General", general, "일반분양")}</td>}
-                            </tr>
-                        ))}
-                        {unmatchedRentals.map((type) => <tr key={type.id} className="border-b"><th scope="row" className="p-2 text-left">{type.name}</th><td className="p-2">{type.supplyArea}</td><td className="p-2">{count(type.id)}</td><td className="p-2">{renderCount(type, "General", count(type.id), "공공임대")}</td><td colSpan={showGeneral ? 4 : 3} /></tr>)}
-                    </tbody>
-                    <tfoot><tr className="font-bold"><th scope="row" className="p-2 text-left">합계</th><td /><td className="p-2">{totals.first + totals.second + totals.general + totals.rental}</td><td className="p-2">{totals.rental}</td><td className="p-2">{totals.first + totals.second}</td><td className="p-2">{totals.first}</td><td className="p-2">{totals.second}</td>{showGeneral && <td className="p-2">{totals.general}</td>}</tr></tfoot>
-                </table>
-            </div>
-            <p className="mt-3 text-xs text-slate-500">세대수를 직접 입력하면 전체와 합계가 자동 계산됩니다. 공급면적은 49A형 18평, 59형 25평, 84형 34평이며 실제 공급면적으로 수정할 수 있습니다. 평당가는 아래 수입 상세에서 수정할 수 있습니다.</p>
+            <Tabs.Root value={selected} onValueChange={(value) => {
+                const id = ids.find((item) => item === value);
+                if (!id) return;
+                setSelected(id);
+                setCopyFrom(id === "baseline" ? "alternative1" : "baseline");
+                setNotice("");
+            }}>
+                <Tabs.List aria-label="세대 배분안" className="grid grid-cols-3 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+                    {ids.map((id) => (
+                        <Tabs.Trigger key={id} value={id}
+                            className="min-h-11 min-w-0 rounded-md px-2 py-2 text-center text-sm font-semibold text-slate-700 hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 data-[state=active]:bg-slate-800 data-[state=active]:text-white">
+                            <span className="block truncate" title={plans[id].name}>{plans[id].name}</span>
+                            {(drafts[id] || id === activeId) && <span className="block text-xs">{drafts[id] ? "미저장" : "계산 적용 중"}</span>}
+                        </Tabs.Trigger>
+                    ))}
+                </Tabs.List>
+                <Tabs.Content value={selected} className="mt-4 space-y-4">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 text-sm tabular-nums">
+                        <strong>총 {number.format(totals.total)}세대</strong>
+                        <span>조합원 {number.format(totals.first + totals.second)}세대</span>
+                        <span>공공임대 {number.format(totals.rental)}세대</span>
+                        {showGeneral && <span>일반분양 {number.format(totals.general)}세대</span>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {selected !== "baseline" && !saved.locked && (
+                            <Input value={plan.name} maxLength={30} aria-label="배분안 이름" className="w-40"
+                                onChange={(event) => edit({ ...plan, name: event.target.value })} />
+                        )}
+                        <Button type="button" variant="outline" size="sm" disabled={!!draft}
+                            onClick={() => {
+                                onChange({ type: "lock", id: selected, locked: !saved.locked });
+                                setNotice(saved.locked ? "잠금을 해제했습니다." : "배분안을 잠갔습니다.");
+                            }}>
+                            {saved.locked ? <Lock aria-hidden /> : <LockOpen aria-hidden />}
+                            {saved.locked ? "잠금 해제" : "잠그기"}
+                        </Button>
+                        {!saved.locked && (
+                            <>
+                                <select aria-label="복사할 배분안" className="h-8 max-w-36 rounded-md border bg-white px-2 text-sm"
+                                    value={copyFrom} onChange={(event) => setCopyFrom(event.target.value as HouseholdScenarioId)}>
+                                    {ids.filter((id) => id !== selected).map((id) => <option value={id} key={id}>{plans[id].name}</option>)}
+                                </select>
+                                <Button type="button" variant="outline" size="sm"
+                                    onClick={() => edit({ ...plans[copyFrom], name: plan.name, locked: false })}>복사</Button>
+                                <Button type="button" variant="outline" size="sm" onClick={() => setConfirmation("preset")}>
+                                    제공 배분표 적용
+                                </Button>
+                            </>
+                        )}
+                    </div>
+                    <div className="overflow-x-auto rounded-lg border border-slate-200 focus-visible:outline-2 focus-visible:outline-slate-700"
+                        tabIndex={0} role="region" aria-label="평형별 세대 배분표">
+                        <table className="w-full min-w-max text-center text-sm tabular-nums">
+                            <caption className="sr-only">평형별 공공임대 및 조합원 세대 배분</caption>
+                            <thead className="border-b bg-slate-50">
+                                <tr>
+                                    <th scope="col" className={sticky}>구분</th>
+                                    {["공급면적(평)", "1차 조합원", "2차 조합원", "공공임대", ...(showGeneral ? ["일반분양"] : [])].map((label) =>
+                                        <th key={label} scope="col" className="whitespace-nowrap px-3 py-2 text-center">{label}</th>)}
+                                    <th scope="col" className={calculated}>조합원 소계</th>
+                                    <th scope="col" className={calculated}>전체</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {apartments.map((type) => {
+                                    const rental = matchingRental(type);
+                                    const first = count(type.id, "1st");
+                                    const second = count(type.id, "2nd");
+                                    const general = count(type.id, "General");
+                                    const rentalCount = rental ? count(rental.id) : 0;
+                                    return (
+                                        <tr key={type.id} className="border-b border-slate-200">
+                                            <th scope="row" className={sticky}>{type.name}</th>
+                                            <td className="p-2">{renderArea(type)}</td>
+                                            <td className="p-2">{renderCount(type, "1st", first, "1차 조합원")}</td>
+                                            <td className="p-2">{renderCount(type, "2nd", second, "2차 조합원")}</td>
+                                            <td className="p-2">{rental ? renderCount(rental, "General", rentalCount, "공공임대") : "—"}</td>
+                                            {showGeneral && <td className="p-2">{renderCount(type, "General", general, "일반분양")}</td>}
+                                            <td className={calculated}>{number.format(first + second)}</td>
+                                            <td className={calculated}>{number.format(first + second + general + rentalCount)}</td>
+                                        </tr>
+                                    );
+                                })}
+                                {extraRentals.map((type) => (
+                                    <tr key={type.id} className="border-b border-slate-200">
+                                        <th scope="row" className={sticky}>{type.name}</th>
+                                        <td className="p-2">{renderArea(type)}</td>
+                                        <td>—</td><td>—</td>
+                                        <td className="p-2">{renderCount(type, "General", count(type.id), "공공임대")}</td>
+                                        {showGeneral && <td>—</td>}
+                                        <td className={calculated}>—</td>
+                                        <td className={calculated}>{number.format(count(type.id))}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                            <tfoot className="bg-slate-50 font-semibold">
+                                <tr>
+                                    <th scope="row" className={sticky}>합계</th>
+                                    <td>—</td>
+                                    <td>{number.format(totals.first)}</td>
+                                    <td>{number.format(totals.second)}</td>
+                                    <td>{number.format(totals.rental)}</td>
+                                    {showGeneral && <td>{number.format(totals.general)}</td>}
+                                    <td className={calculated}>{number.format(totals.first + totals.second)}</td>
+                                    <td className={calculated}>{number.format(totals.total)}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                    {plan.usePresetPrices && <p className="text-sm text-slate-600">계산에 적용하면 제공 배분표의 평당가도 반영됩니다.</p>}
+                    <div className="flex flex-wrap items-center gap-2">
+                        {draft && <Button type="button" variant="ghost" size="sm" onClick={() => setDraft()}>변경 취소</Button>}
+                        <Button type="button" variant="outline" size="sm" disabled={!draft || saved.locked || !plan.name.trim()}
+                            onClick={() => {
+                                onChange({ type: "save", id: selected, plan });
+                                setDraft();
+                                setNotice(plan.name.trim() + "을 저장했습니다.");
+                            }}>저장</Button>
+                        <Button type="button" size="sm" disabled={!!draft} onClick={() => setConfirmation("apply")}>계산에 적용</Button>
+                        <span className="text-sm text-slate-600" role="status">{draft ? "저장 후 계산에 적용할 수 있습니다." : notice}</span>
+                    </div>
+                </Tabs.Content>
+            </Tabs.Root>
+            <Dialog open={confirmation !== null} onOpenChange={(open) => { if (!open) setConfirmation(null); }}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>{confirmation === "preset" ? "제공 배분표로 교체" : saved.name + " 계산에 적용"}</DialogTitle>
+                        <DialogDescription asChild>
+                            <div className="space-y-2">
+                                {confirmation === "preset" ? (
+                                    <p>선택한 탭에 총 262세대 배분표를 불러옵니다. 저장한 후 계산에 적용하면 아래 평당가도 함께 반영됩니다.</p>
+                                ) : (
+                                    <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 tabular-nums">
+                                        <dt>전체 세대</dt><dd>{number.format(current.total)} → {number.format(totals.total)}</dd>
+                                        <dt>조합원</dt><dd>{number.format(current.first + current.second)} → {number.format(totals.first + totals.second)}</dd>
+                                        <dt>공공임대</dt><dd>{number.format(current.rental)} → {number.format(totals.rental)}</dd>
+                                    </dl>
+                                )}
+                                {(confirmation === "preset" || saved.usePresetPrices) && (
+                                    <p>1차 4,500만원/평 · 2차 5,500만원/평 · 공공임대 건축비 1,300만원/평 (토지비 제외)</p>
+                                )}
+                            </div>
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button type="button" variant="outline" onClick={() => setConfirmation(null)}>취소</Button>
+                        <Button type="button" onClick={apply}>{confirmation === "preset" ? "배분표 불러오기" : "적용"}</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </section>
     );
 }

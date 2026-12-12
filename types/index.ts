@@ -28,6 +28,7 @@ export interface AnalysisInputs {
   // Unit Mix Data
   unitTypes: UnitType[];
   unitAllocations: UnitAllocation[];
+  householdScenarios?: HouseholdScenarios;
   allocateDeficitToMembers?: boolean; // 공급면적 비율로 적자 추가분담금 배분
 
   // 1차 조합원 초기 분양가 (Initial payment)
@@ -92,6 +93,26 @@ export interface UnitAllocation {
   // Memo/Note for specific details
   note?: string;
 }
+
+export type HouseholdScenarioId = "baseline" | "alternative1" | "alternative2";
+
+export interface HouseholdScenario {
+  name: string;
+  locked: boolean;
+  usePresetPrices?: boolean;
+  unitTypes: UnitType[];
+  unitAllocations: UnitAllocation[];
+}
+
+export interface HouseholdScenarios {
+  activeId: HouseholdScenarioId;
+  plans: Record<HouseholdScenarioId, HouseholdScenario>;
+}
+
+export type HouseholdScenarioAction =
+  | { type: "save"; id: HouseholdScenarioId; plan: HouseholdScenario }
+  | { type: "lock"; id: HouseholdScenarioId; locked: boolean }
+  | { type: "apply"; id: HouseholdScenarioId };
 
 export interface SubItem {
   id: string;
