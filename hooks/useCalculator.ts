@@ -299,12 +299,13 @@ export function useCalculator() {
         return () => window.clearTimeout(timer);
     }, [planAccessUntil]);
 
-    const authenticateAdmin = async (pin: string, purpose: "households" | "contributions"): Promise<string | null> => {
+    const authenticateAdmin = async (pin: string, purpose: "households" | "contributions" | "expenseDeletion", signal?: AbortSignal): Promise<string | null> => {
         if (!/^[0-9]{4}$/.test(pin)) return "숫자 4자리를 입력해 주세요.";
         try {
-            const result = await householdAdminRequest<{ status: string; token?: string; expires_at?: string }>("login", { p_pin: pin });
+            const result = await householdAdminRequest<{ status: string; token?: string; expires_at?: string }>("login", { p_pin: pin }, signal);
             const expiresAt = Date.parse(result.expires_at ?? "");
             if (result.status === "ok" && result.token && expiresAt > Date.now()) {
+                if (purpose === "expenseDeletion") return null;
                 if (purpose === "contributions") {
                     setPlanAccessUntil(expiresAt);
                     // The login RPC issues one active token per project.
@@ -1223,6 +1224,7 @@ export function useCalculator() {
         updateUnitAllocation,
         updateUnitTypeTotalUnits,
         changeHouseholdScenario,
+        verifyExpenseDeletion: (pin: string, signal: AbortSignal) => authenticateAdmin(pin, "expenseDeletion", signal),
         unlockHouseholdAdmin: (pin: string) => authenticateAdmin(pin, "households"),
         unlockCurrentPlan: (pin: string) => authenticateAdmin(pin, "contributions"),
         currentPlanUnlocked: planAccessUntil > 0,

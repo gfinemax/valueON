@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { ExpenseDeleteContext } from "./expense-delete-dialog";
+import { useContext, useState, useEffect, useRef } from "react";
 import { Plus, Trash2, GripVertical, PanelRight } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -349,11 +350,15 @@ export function CostCategoryCard({
 
     const formatMoney = (val: number) => formatKrwEok(val);
 
+    const requestDelete = useContext(ExpenseDeleteContext);
     const handleDeleteCategory = (e: React.MouseEvent) => {
         e.stopPropagation();
-        if (confirm(`'${category.title}' 카테고리를 삭제하시겠습니까? 포함된 모든 항목이 삭제됩니다.`)) {
-            onRemoveCategory(category.id);
-        }
+        requestDelete?.({
+            title: "카테고리 삭제",
+            description: "‘" + category.title + "’ 카테고리와 포함된 항목 " + category.items.length + "개 및 모든 세부항목이 삭제됩니다.",
+            blocked: category.items.some(item => item.isLocked) ? "잠긴 항목이 포함되어 있습니다. 해당 항목의 잠금을 먼저 해제해 주세요." : undefined,
+            confirm: () => onRemoveCategory(category.id),
+        });
     };
 
     return (

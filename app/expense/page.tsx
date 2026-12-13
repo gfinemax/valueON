@@ -4,6 +4,7 @@ import { useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useCalculator } from "@/hooks/useCalculator";
 import { useSearchIndex } from "@/hooks/useSearchIndex";
+import { ExpenseDeleteProvider } from "@/components/advanced-mode/expense-delete-dialog";
 import { AdvancedInputSection } from "@/components/advanced-mode/advanced-input-section";
 import { ProjectInfoPanel } from "@/components/advanced-mode/project-info-panel";
 import { SearchHeader } from "@/components/search-header";
@@ -33,6 +34,7 @@ function ExpensePageContent() {
         addCategoryItem,
         removeCategoryItem,
         addCostCategory,
+        verifyExpenseDeletion,
         removeCostCategory,
         addSubItem,
         updateSubItem,
@@ -86,43 +88,44 @@ function ExpensePageContent() {
             <div className="w-full p-4 space-y-4">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                     <div className="lg:col-span-12 space-y-4">
-                        <AdvancedInputSection
-
-                            allowItemMoving={canMoveItems}
-                            allowCategoryAdding={canAddCategories}
-                            allowItemDeleting={canDeleteItems}
-                            forceItemsLocked={!isEditMode}
-                            showAddCategoryButton={canAddCategories}
-                            categories={inputs.advancedCategories}
-                            projectTarget={inputs.projectTarget}
-                            unitAllocations={inputs.unitAllocations}
-                            unitTypes={inputs.unitTypes}
-                            totalIncome={totalIncome}
-                            updateCategoryItem={updateCategoryItem}
-                            updateCategoryItemBasis={updateCategoryItemBasis}
-                            updateCategoryItemCondition={updateCategoryItemCondition}
-                            updateCategoryItemRate={updateCategoryItemRate}
-                            updateCategoryItemVat={updateCategoryItemVat}
-                            updateCategoryItemMemo={updateCategoryItemMemo}
-                            toggleCategoryItemLock={toggleCategoryItemLock}
-                            addCategoryItem={addCategoryItem}
-                            removeCategoryItem={removeCategoryItem}
-                            addCostCategory={addCostCategory}
-                            removeCostCategory={removeCostCategory}
-                            addSubItem={addSubItem}
-                            updateSubItem={updateSubItem}
-                            removeSubItem={removeSubItem}
-                            updateCategoryMemo={updateCategoryMemo}
-                            updateSubItemMemo={updateSubItemMemo}
-                            updateCategoryItemName={updateCategoryItemName}
-                            updateCategoryTitle={updateCategoryTitle}
-                            moveCategoryItem={moveCategoryItem}
-                            reorderCategoryItem={reorderCategoryItem}
-                            reorderCostCategory={reorderCostCategory}
-                            expandCategoryId={expandCategoryId}
-                            highlightItemId={highlightItemId}
-                            updateCategoryItemArea={updateCategoryItemArea}
-                        />
+                        <ExpenseDeleteProvider enabled={canDeleteItems} verify={verifyExpenseDeletion}>
+                            <AdvancedInputSection
+                                allowItemMoving={canMoveItems}
+                                allowCategoryAdding={canAddCategories}
+                                allowItemDeleting={canDeleteItems}
+                                forceItemsLocked={!isEditMode}
+                                showAddCategoryButton={canAddCategories}
+                                categories={inputs.advancedCategories}
+                                projectTarget={inputs.projectTarget}
+                                unitAllocations={inputs.unitAllocations}
+                                unitTypes={inputs.unitTypes}
+                                totalIncome={totalIncome}
+                                updateCategoryItem={updateCategoryItem}
+                                updateCategoryItemBasis={updateCategoryItemBasis}
+                                updateCategoryItemCondition={updateCategoryItemCondition}
+                                updateCategoryItemRate={updateCategoryItemRate}
+                                updateCategoryItemVat={updateCategoryItemVat}
+                                updateCategoryItemMemo={updateCategoryItemMemo}
+                                toggleCategoryItemLock={toggleCategoryItemLock}
+                                addCategoryItem={addCategoryItem}
+                                removeCategoryItem={removeCategoryItem}
+                                addCostCategory={addCostCategory}
+                                removeCostCategory={removeCostCategory}
+                                addSubItem={addSubItem}
+                                updateSubItem={updateSubItem}
+                                removeSubItem={removeSubItem}
+                                updateCategoryMemo={updateCategoryMemo}
+                                updateSubItemMemo={updateSubItemMemo}
+                                updateCategoryItemName={updateCategoryItemName}
+                                updateCategoryTitle={updateCategoryTitle}
+                                moveCategoryItem={moveCategoryItem}
+                                reorderCategoryItem={reorderCategoryItem}
+                                reorderCostCategory={reorderCostCategory}
+                                expandCategoryId={expandCategoryId}
+                                highlightItemId={highlightItemId}
+                                updateCategoryItemArea={updateCategoryItemArea}
+                            />
+                        </ExpenseDeleteProvider>
                     </div>
                 </div>
             </div>

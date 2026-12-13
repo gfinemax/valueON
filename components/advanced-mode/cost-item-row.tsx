@@ -1,22 +1,12 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { ExpenseDeleteContext } from "./expense-delete-dialog";
+import { useContext, useState, useEffect, useRef } from "react";
 import { formatKrwMan, parseKoreanMoney } from "@/utils/currency";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FolderInput, Trash2, Pencil, Check, GripVertical, Calculator, StickyNote, ChevronDown, Lock, Unlock } from "lucide-react";
-import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { calculateCostItemBreakdown, expenseVat } from "@/lib/analysis";
 import { AnnualOperatingCost, SubItem, ProjectTarget, UnitAllocation, UnitType } from "@/types";
@@ -143,6 +133,7 @@ function SubItemRow({
                     variant="ghost"
                     size="sm"
                     className="h-8 w-8 p-0 text-slate-400 hover:text-red-500 shrink-0"
+                    aria-label={sub.name + " 세부항목 삭제"}
                     onClick={() => onRemove(sub.id)}
                     disabled={disabled}
                 >
@@ -358,10 +349,16 @@ export function CostItemRow({
         }
     };
 
+    const requestDelete = useContext(ExpenseDeleteContext);
     const handleSubItemRemove = (subId: string) => {
         if (isLocked) return;
         if (onRemoveSubItem && allowItemDeleting) {
-            onRemoveSubItem(subId);
+            const sub = subItems.find(s => s.id === subId);
+            if (sub) requestDelete?.({
+                title: "세부항목 삭제",
+                description: "‘" + name + "’의 세부항목 ‘" + sub.name + "’을 삭제합니다.",
+                confirm: () => onRemoveSubItem(subId),
+            });
         }
     };
 
@@ -593,30 +590,16 @@ export function CostItemRow({
                                 <Pencil className="w-4 h-4" />
                             </button>
                             {allowItemDeleting && !isLocked && (
-                                <AlertDialog>
-                                    <AlertDialogTrigger asChild>
-                                        <button
-                                            className="text-slate-300 hover:text-red-500 hover:bg-red-50 p-1.5 rounded-full transition-all"
-                                            title="항목 삭제"
-                                        >
-                                            <Trash2 className="w-4 h-4" />
-                                        </button>
-                                    </AlertDialogTrigger>
-                                    <AlertDialogContent>
-                                        <AlertDialogHeader>
-                                            <AlertDialogTitle>항목 삭제</AlertDialogTitle>
-                                            <AlertDialogDescription>
-                                                정말로 &apos;{name}&apos; 항목을 삭제하시겠습니까?
-                                            </AlertDialogDescription>
-                                        </AlertDialogHeader>
-                                        <AlertDialogFooter>
-                                            <AlertDialogCancel>취소</AlertDialogCancel>
-                                            <AlertDialogAction onClick={() => onRemove(id)} className="bg-red-500 hover:bg-red-600">
-                                                삭제
-                                            </AlertDialogAction>
-                                        </AlertDialogFooter>
-                                    </AlertDialogContent>
-                                </AlertDialog>
+                                <button type="button"
+                                    className="text-slate-300 hover:text-red-500 hover:bg-red-50 p-1.5 rounded-full transition-all"
+                                    title="항목 삭제" aria-label={name + " 삭제"}
+                                    onClick={() => requestDelete?.({
+                                        title: "항목 삭제",
+                                        description: "‘" + name + "’ 항목" + (subItems.length ? "과 세부항목 " + subItems.length + "개를" : "을") + " 삭제합니다.",
+                                        confirm: () => onRemove(id),
+                                    })}>
+                                    <Trash2 className="w-4 h-4" />
+                                </button>
                             )}
                         </>
                     )}
@@ -990,23 +973,20 @@ export function CostItemRow({
                 existingSubItems={subItems}
                 onSave={(newSubItems) => {
                     if (isLocked) return;
-                    // 기존 세부항목 모두 삭제 후 새로 추가
-                    if (subItems && onRemoveSubItem) {
-                        subItems.forEach(sub => onRemoveSubItem(sub.id));
-                    }
-                    // 새 세부항목 추가
-                    if (onAddSubItem && onUpdateSubItemMemo) {
-                        newSubItems.forEach((sub, idx) => {
-                            // 약간의 딜레이로 순서 보장 (React state batch)
-                            setTimeout(() => {
-                                onAddSubItem(sub.name, sub.amount);
-                            }, idx * 50);
+                    const replace = () => {
+                        subItems.forEach(sub => onRemoveSubItem?.(sub.id));
+                        newSubItems.forEach(sub => onAddSubItem?.(sub.name, sub.amount));
+                        onUpdate(id, newSubItems.reduce((sum, sub) => sum + sub.amount, 0));
+                    };
+                    if (subItems.length === 0) {
+                        replace();
+                    } else {
+                        requestDelete?.({
+                            title: "기존 세부항목 삭제 및 교체",
+                            description: "‘" + name + "’의 기존 세부항목 " + subItems.length + "개를 삭제하고 토지매입 계산 결과로 교체합니다.",
+                            confirm: replace,
                         });
-                        // 메모 업데이트는 별도로 처리 필요 (세부항목 ID가 새로 생성되므로)
                     }
-                    // 상위 항목 금액 업데이트
-                    const totalAmount = newSubItems.reduce((sum, sub) => sum + sub.amount, 0);
-                    onUpdate(id, totalAmount);
                 }}
             />
         </div>
