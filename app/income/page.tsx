@@ -6,7 +6,7 @@ import { useSearchIndex } from "@/hooks/useSearchIndex";
 import { UnitMixStats } from "@/components/unit-mix/unit-mix-stats";
 import { DeficitAllocationPanel } from "@/components/unit-mix/deficit-allocation-panel";
 import { UnitConfigPanel } from "@/components/unit-mix/unit-config-panel";
-import { HouseholdAdminPinDialog } from "@/components/unit-mix/household-admin-pin-dialog";
+import { HouseholdTargetsDialog } from "@/components/unit-mix/household-targets-dialog";
 import { IncomeCategorySection } from "@/components/unit-mix/income-category-section";
 import { SearchHeader } from "@/components/search-header";
 import { ManagementHeaderActions } from "@/components/management-header-actions";
@@ -14,12 +14,14 @@ import { useSettings } from "@/components/settings-context";
 import { ArrowRightLeft, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { getHouseholdScenarios, getHouseholdTargets } from "@/lib/household-allocation";
+import type { HouseholdScenarioId } from "@/types";
 
 export default function IncomePage() {
     const [searchQuery, setSearchQuery] = useState("");
     const [showConfig, setShowConfig] = useState(false);
-    const [showAdjustment, setShowAdjustment] = useState(false);
-    const [authorizeSettings, setAuthorizeSettings] = useState(false);
+    const [showTargets, setShowTargets] = useState(false);
+    const [selectedPlan, setSelectedPlan] = useState<HouseholdScenarioId>("baseline");
     const { isEditMode, setIsEditMode } = useSettings();
 
     const {
@@ -43,12 +45,10 @@ export default function IncomePage() {
 
     const { groupedSearch } = useSearchIndex({ inputs, result });
     const searchResults = groupedSearch(searchQuery);
+    const targets = getHouseholdTargets(getHouseholdScenarios(inputs));
 
     return (
-        <Dialog open={showAdjustment} onOpenChange={(open) => {
-            if (!open) setAuthorizeSettings(false);
-            setShowAdjustment(open);
-        }}>
+        <Dialog open={showTargets} onOpenChange={setShowTargets}>
             <main className="min-h-screen bg-background pt-14">
                 {/* Header with Search and Settings */}
                 <SearchHeader
@@ -59,18 +59,18 @@ export default function IncomePage() {
                         <ManagementHeaderActions
                             isEditMode={isEditMode}
                             onEditModeChange={setIsEditMode}
-                            addLabel="세대 설정"
+                            addLabel="평형별 배정"
                             onAdd={() => setShowConfig((value) => !value)}
-                            addTitle={showConfig ? "세대 배분 설정 닫기" : "세대 배분 설정 열기"}
-                            addDisabledTitle="편집 모드에서 세대 설정을 변경할 수 있습니다"
+                            addTitle={showConfig ? "평형별 배정 닫기" : "평형별 배정 열기"}
+                            addDisabledTitle="편집 모드에서 평형별 배정을 열 수 있습니다"
                             addIcon={<Settings className="h-4 w-4" />}
                             secondaryActions={
                                 <DialogTrigger asChild>
                                     <Button type="button" variant="outline" className="rounded-full px-2.5 text-xs font-bold"
-                                        disabled={!isEditMode || !isLoaded || isHouseholdSaving} aria-label="세대수 조정"
-                                        title={isEditMode ? "세대수 조정 · 수정 시 관리자 인증" : "편집 모드에서 세대수 조정을 열 수 있습니다"}>
+                                        disabled={!isEditMode || !isLoaded || isHouseholdSaving} aria-label="사업 세대수 확정"
+                                        title={isEditMode ? "사업 세대수 확정 · 기준안 정원" : "편집 모드에서 사업 세대수 확정을 열 수 있습니다"}>
                                         <ArrowRightLeft aria-hidden />
-                                        <span>세대수 조정</span>
+                                        <span className="sm:hidden">사업 정원</span><span className="hidden sm:inline">사업 세대수 확정</span>
                                     </Button>
                                 </DialogTrigger>
                             }
@@ -89,31 +89,26 @@ export default function IncomePage() {
                         <UnitConfigPanel
                             inputs={inputs}
                             visible={isEditMode && showConfig}
-                            adjustmentOpen={showAdjustment && !authorizeSettings}
+                            selected={selectedPlan}
+                            onSelect={setSelectedPlan}
                             canManage={isHouseholdAdmin}
                             isSaving={isHouseholdSaving}
                             error={householdAdminError}
-                            onAuthorize={() => {
-                                setAuthorizeSettings(true);
-                                setShowAdjustment(true);
-                            }}
                             onUnlock={unlockHouseholdAdmin}
-                            onAdjustmentReview={() => {
-                                setShowConfig(true);
-                                setShowAdjustment(false);
-                            }}
                             onChange={changeHouseholdScenario}
                         />
                     )}
-                    {showAdjustment && authorizeSettings && (
-                        <HouseholdAdminPinDialog onUnlock={async (pin) => {
-                            const error = await unlockHouseholdAdmin(pin);
-                            if (!error && authorizeSettings) {
-                                setAuthorizeSettings(false);
-                                setShowAdjustment(false);
-                            }
-                            return error;
-                        }} />
+                    {showTargets && (
+                        <HouseholdTargetsDialog targets={targets} canManage={isHouseholdAdmin} isSaving={isHouseholdSaving}
+                            error={householdAdminError} onUnlock={unlockHouseholdAdmin}
+                            onSave={(next) => changeHouseholdScenario({ type: "targets", targets: next })}
+                            onReview={() => {
+                                setSelectedPlan("baseline");
+                                setShowConfig(true);
+                                setShowTargets(false);
+                                requestAnimationFrame(() => document.getElementById("household-allocation-settings")?.scrollIntoView());
+                            }}
+                        />
                     )}
 
                     <DeficitAllocationPanel

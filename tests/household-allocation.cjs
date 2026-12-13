@@ -22,7 +22,7 @@ const { defaultValues, householdPreset } = load('constants/defaultValues.ts');
 const { calculateAnalysisResult } = load('lib/analysis.ts');
 const {
     applyHouseholdPresetToInputs, updateHouseholdCountInInputs, updateHouseholdSupplyArea, getHouseholdScenarios,
-    buildHouseholdPlan, changeHouseholdSupply, getHouseholdRows, householdRowBalance, moveHouseholdAllocation,
+    buildHouseholdPlan, changeHouseholdSupply, getHouseholdRows, getHouseholdTargets, householdRowBalance, moveHouseholdAllocation,
     sumHouseholdRows, snapshotHouseholds, suggestGeneralAllocation, updateHouseholdScenario,
 } = load('lib/household-allocation.ts');
 const { normalizeInputs } = load('hooks/useCalculator.ts');
@@ -38,6 +38,17 @@ const row59b = rows['unit-59b'];
 const row59c = rows['unit-59c'];
 const fixedCounts = sumHouseholdRows(Object.values(rows));
 assert.deepEqual(fixedCounts, { supply: 262, first: 150, second: 94, rental: 18, general: 0 });
+const targets = getHouseholdTargets(scenarios);
+assert.deepEqual(targets, { supply: 262, first: 150, second: 94, rental: 18 });
+const largerTargets = { ...targets, supply: 270 };
+assert.equal(updateHouseholdScenario(inputs, { type: 'targets', targets: { ...targets, supply: 261 } }), inputs);
+const changedTargets = updateHouseholdScenario(inputs, { type: 'targets', targets: largerTargets });
+assert.equal(changedTargets.projectTarget, inputs.projectTarget);
+assert.equal(changedTargets.unitAllocations, inputs.unitAllocations);
+assert.deepEqual(changedTargets.householdScenarios.plans, scenarios.plans);
+assert.equal(calculateAnalysisResult(changedTargets).totalRevenue, calculateAnalysisResult(inputs).totalRevenue);
+const changedGroupTargets = updateHouseholdScenario(inputs, { type: 'targets', targets: { ...targets, first: 148, second: 96 } });
+assert.equal(updateHouseholdScenario(changedGroupTargets, { type: 'apply', id: 'baseline' }), changedGroupTargets);
 const supplied = changeHouseholdSupply(row59c, 2, true);
 assert.equal(supplied.supply, 40);
 assert.equal(supplied.general, 2);
@@ -59,18 +70,18 @@ const reconciled = moveHouseholdAllocation(row59b, manual, 'second', 1, 1);
 assert.equal(reconciled.from.second, 6);
 assert.equal(reconciled.to.second, 11);
 assert.equal(moveHouseholdAllocation(row59b, manual, 'second', 2, 1), null);
-assert.equal(buildHouseholdPlan(allocationPlan, 270, {}), null);
-assert.equal(buildHouseholdPlan(allocationPlan, 270, { 'unit-59a': { ...row59a, supply: 96 } }), null);
-assert.equal(buildHouseholdPlan(allocationPlan, 262, { 'unit-59a': { ...row59a, first: 56, second: 32 } }), null);
-assert.equal(buildHouseholdPlan(allocationPlan, 262, {
+assert.equal(buildHouseholdPlan(allocationPlan, largerTargets, {}), null);
+assert.equal(buildHouseholdPlan(allocationPlan, largerTargets, { 'unit-59a': { ...row59a, supply: 96 } }), null);
+assert.equal(buildHouseholdPlan(allocationPlan, targets, { 'unit-59a': { ...row59a, first: 56, second: 32 } }), null);
+assert.equal(buildHouseholdPlan(allocationPlan, targets, {
     'unit-59a': { ...row59a, first: 56 },
     'unit-59b': { ...row59b, first: 9 },
 }), null);
-assert.equal(buildHouseholdPlan(allocationPlan, 261, {
+assert.equal(buildHouseholdPlan(allocationPlan, { ...targets, supply: 261 }, {
     'unit-59a': { ...row59a, supply: 87, general: -1 },
 }), null);
-assert.equal(buildHouseholdPlan(scenarios.plans.baseline, 262, {}), null);
-const expanded = buildHouseholdPlan(allocationPlan, 270, {
+assert.equal(buildHouseholdPlan(scenarios.plans.baseline, targets, {}), null);
+const expanded = buildHouseholdPlan(allocationPlan, largerTargets, {
     'unit-59a': { ...row59a, supply: 98, first: 56, general: 8 },
     'unit-59b': { ...row59b, supply: 17, first: 9, rental: 1 },
     'unit-59c': { ...row59c, supply: 37, rental: 11 },
@@ -79,15 +90,23 @@ assert.ok(expanded);
 assert.deepEqual(sumHouseholdRows(getHouseholdRows(expanded)), { supply: 270, first: 150, second: 94, rental: 18, general: 8 });
 assert.equal(expanded.unitAllocations.find((row) => row.unitTypeId === 'unit-59a' && row.tier === 'General').targetPricePerPyung, 0);
 assert.equal(expanded.unitAllocations.find((row) => row.id === 'alloc-59a-2nd').count, 34);
-const savedExpansion = updateHouseholdScenario(inputs, { type: 'save', id: 'alternative1', plan: expanded });
+assert.equal(updateHouseholdScenario(inputs, { type: 'save', id: 'alternative1', plan: expanded }), inputs);
+const savedExpansion = updateHouseholdScenario(changedTargets, { type: 'save', id: 'alternative1', plan: expanded });
 assert.equal(savedExpansion.projectTarget.totalHouseholds, 262);
 assert.equal(savedExpansion.unitAllocations, inputs.unitAllocations);
-const appliedExpansion = updateHouseholdScenario(savedExpansion, { type: 'apply', id: 'alternative1' });
+assert.equal(updateHouseholdScenario(savedExpansion, { type: 'apply', id: 'alternative1' }), savedExpansion);
+const unlockedBaseline = updateHouseholdScenario(savedExpansion, { type: 'lock', id: 'baseline', locked: false });
+const reviewedBaseline = updateHouseholdScenario(unlockedBaseline, {
+    type: 'save', id: 'baseline', plan: { ...expanded, name: '기준안' },
+});
+assert.equal(reviewedBaseline.projectTarget.totalHouseholds, 262);
+assert.equal(updateHouseholdScenario(reviewedBaseline, { type: 'apply', id: 'alternative2' }), reviewedBaseline);
+const appliedExpansion = updateHouseholdScenario(reviewedBaseline, { type: 'apply', id: 'alternative1' });
 assert.equal(appliedExpansion.projectTarget.totalHouseholds, 270);
 const reopenedExpansion = normalizeInputs(JSON.parse(JSON.stringify(appliedExpansion)));
 assert.deepEqual(sumHouseholdRows(getHouseholdRows(reopenedExpansion.householdScenarios.plans.alternative1)),
     { supply: 270, first: 150, second: 94, rental: 18, general: 8 });
-const customized = updateHouseholdSupplyArea(updateHouseholdCountInInputs(inputs, 'unit-49a', '1st', 21), 'unit-49a', 21);
+const customized = updateHouseholdSupplyArea(inputs, 'unit-49a', 21);
 const draft = { ...scenarios.plans.alternative1, ...snapshotHouseholds(customized), name: '공급면적 조정안' };
 assert.equal(updateHouseholdScenario(inputs, { type: 'save', id: 'baseline', plan: draft }), inputs);
 const savedScenario = updateHouseholdScenario(inputs, { type: 'save', id: 'alternative1', plan: draft });
@@ -102,7 +121,7 @@ const withEditedPrice = {
 };
 const appliedScenario = updateHouseholdScenario(withEditedPrice, { type: 'apply', id: 'alternative1' });
 assert.equal(appliedScenario.householdScenarios.activeId, 'alternative1');
-assert.equal(appliedScenario.projectTarget.totalHouseholds, 270);
+assert.equal(appliedScenario.projectTarget.totalHouseholds, 262);
 assert.equal(appliedScenario.unitAllocations.find((item) => item.unitTypeId === 'unit-49a' && item.tier === '1st').targetPricePerPyung, 48000000);
 const reopenedScenario = normalizeInputs(JSON.parse(JSON.stringify(appliedScenario)));
 assert.equal(reopenedScenario.unitTypes.find((type) => type.id === 'unit-49a').supplyArea, 21);

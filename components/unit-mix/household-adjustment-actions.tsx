@@ -125,8 +125,7 @@ function SupplyAdjustment({ rows, totals, fixed, onUpdate, onCancel }: {
     const delta = Number(amount) * direction;
     const next = row ? changeHouseholdSupply(row, delta, adjustGeneral && !row.rentalOnly) : null;
     const nextSupply = totals.supply + delta;
-    const minimum = Math.max(1, fixed.first + fixed.second + fixed.rental);
-    const canApply = !!next && Number(amount) > 0 && Number.isSafeInteger(nextSupply) && nextSupply >= minimum;
+    const canApply = !!next && Number(amount) > 0 && Number.isSafeInteger(nextSupply) && nextSupply >= 0;
 
     return (
         <section aria-label="공급량 빠른 편집" className="grid gap-3 rounded-lg border bg-slate-50 p-3">
@@ -157,14 +156,13 @@ function SupplyAdjustment({ rows, totals, fixed, onUpdate, onCancel }: {
                     <>
                         <strong>{row.name} 공급 {formatHouseholds(row.supply)} → {formatHouseholds(next.supply)}세대</strong>
                         {" · 전체 공급 "}{formatHouseholds(totals.supply)} → {formatHouseholds(nextSupply)}세대
+                        {" / 확정 "}{formatHouseholds(fixed.supply)}세대
                         {next.general !== row.general && ` · 일반분양 ${formatHouseholds(row.general)} → ${formatHouseholds(next.general)}세대`}
                         {" · "}{describeHouseholdBalance(householdRowBalance(next))}
                     </>
                 ) : (
                     <span className="text-amber-800">
-                        {Number(amount) > 0 && nextSupply < minimum
-                            ? `전체 공급은 최소 ${formatHouseholds(minimum)}세대여야 합니다.`
-                            : "공급이나 일반분양이 음수가 되지 않는 양의 정수를 입력해 주세요."}
+                        공급이나 일반분양이 음수가 되지 않는 양의 정수를 입력해 주세요.
                     </span>
                 )}
             </p>

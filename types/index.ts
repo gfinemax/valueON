@@ -104,12 +104,21 @@ export interface HouseholdScenario {
   unitAllocations: UnitAllocation[];
 }
 
+export interface HouseholdTargets {
+  supply: number;
+  first: number;
+  second: number;
+  rental: number;
+}
+
 export interface HouseholdScenarios {
   activeId: HouseholdScenarioId;
+  targets?: HouseholdTargets;
   plans: Record<HouseholdScenarioId, HouseholdScenario>;
 }
 
 export type HouseholdScenarioAction =
+  | { type: "targets"; targets: HouseholdTargets }
   | { type: "save"; id: HouseholdScenarioId; plan: HouseholdScenario }
   | { type: "lock"; id: HouseholdScenarioId; locked: boolean }
   | { type: "apply"; id: HouseholdScenarioId };

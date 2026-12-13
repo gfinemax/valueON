@@ -1,4 +1,4 @@
-import type { AnalysisInputs, HouseholdScenario, HouseholdScenarioAction, HouseholdScenarios, MemberTier, UnitAllocation, UnitType } from "@/types";
+import type { AnalysisInputs, HouseholdScenario, HouseholdScenarioAction, HouseholdScenarios, HouseholdTargets, MemberTier, UnitAllocation, UnitType } from "@/types";
 import { defaultValues } from "@/constants/defaultValues";
 
 const isResidential = (type: UnitType) => type.category === "APARTMENT" || type.category === "RENTAL";
@@ -23,9 +23,10 @@ export function getHouseholdScenarios(inputs: AnalysisInputs): HouseholdScenario
 }
 
 export const fixedHouseholdGroups = ["first", "second", "rental"] as const;
+export const householdTargetFields = ["supply", ...fixedHouseholdGroups] as const;
 export const householdGroups = [...fixedHouseholdGroups, "general"] as const;
 export type HouseholdGroup = (typeof householdGroups)[number];
-export type HouseholdCounts = Record<"supply" | HouseholdGroup, number>;
+export type HouseholdCounts = HouseholdTargets & { general: number };
 export interface HouseholdRow extends HouseholdCounts {
     id: string;
     name: string;
@@ -66,6 +67,31 @@ export function sumHouseholdRows(rows: HouseholdCounts[]): HouseholdCounts {
 
 export function householdRowBalance(row: HouseholdCounts) {
     return row.supply - householdGroups.reduce((sum, group) => sum + row[group], 0);
+}
+
+export function generalHouseholdTarget(targets: HouseholdTargets) {
+    return targets.supply - targets.first - targets.second - targets.rental;
+}
+
+export function validHouseholdTargets(targets: HouseholdTargets) {
+    return householdTargetFields.every((field) => validHouseholdCount(targets[field]))
+        && targets.supply > 0 && generalHouseholdTarget(targets) >= 0;
+}
+
+export function getHouseholdTargets(scenarios: HouseholdScenarios): HouseholdTargets {
+    if (scenarios.targets && validHouseholdTargets(scenarios.targets)) return scenarios.targets;
+    const { supply, first, second, rental } = sumHouseholdRows(getHouseholdRows(scenarios.plans.baseline));
+    return { supply: Math.max(supply, first + second + rental, 1), first, second, rental };
+}
+
+export function householdRowsMatchTargets(rows: HouseholdRow[], targets: HouseholdTargets) {
+    if (!validHouseholdTargets(targets)) return false;
+    const totals = sumHouseholdRows(rows);
+    return householdTargetFields.every((field) => totals[field] === targets[field])
+        && totals.general === generalHouseholdTarget(targets)
+        && rows.every((row) => householdRowBalance(row) === 0
+            && ["supply" as const, ...householdGroups].every((field) => validHouseholdCount(row[field]))
+            && (!row.rentalOnly || (!row.first && !row.second && !row.general)));
 }
 
 export function changeHouseholdSupply(row: HouseholdRow, delta: number, adjustGeneral: boolean): HouseholdRow | null {
@@ -111,16 +137,11 @@ function validHouseholdCount(value: number) {
     return Number.isSafeInteger(value) && value >= 0;
 }
 
-export function buildHouseholdPlan(plan: HouseholdScenario, target: number, edits: Record<string, HouseholdCounts>): HouseholdScenario | null {
-    if (plan.locked || !Number.isSafeInteger(target) || target <= 0) return null;
+export function buildHouseholdPlan(plan: HouseholdScenario, targets: HouseholdTargets, edits: Record<string, HouseholdCounts>): HouseholdScenario | null {
+    if (plan.locked) return null;
     const original = getHouseholdRows(plan);
     const rows = original.map((row) => ({ ...row, ...edits[row.id] }));
-    const fixed = sumHouseholdRows(original);
-    const totals = sumHouseholdRows(rows);
-    if (totals.supply !== target || totals.first !== fixed.first || totals.second !== fixed.second || totals.rental !== fixed.rental) return null;
-    if (rows.some((row) => householdRowBalance(row) !== 0
-        || [row.supply, ...householdGroups.map((group) => row[group])].some((count) => !validHouseholdCount(count))
-        || (row.rentalOnly && (row.first || row.second || row.general)))) return null;
+    if (!householdRowsMatchTargets(rows, targets)) return null;
 
     const unitTypes = new Map(plan.unitTypes.map((type) => [type.id, type]));
     let unitAllocations = plan.unitAllocations;
@@ -163,18 +184,27 @@ function rebalanceCounts(allocations: UnitAllocation[], id: string, tier: Member
 
 export function updateHouseholdScenario(inputs: AnalysisInputs, action: HouseholdScenarioAction): AnalysisInputs {
     const scenarios = getHouseholdScenarios(inputs);
+    const targets = getHouseholdTargets(scenarios);
+    if (action.type === "targets") {
+        if (!validHouseholdTargets(action.targets) || householdTargetFields.every((field) => targets[field] === action.targets[field])) return inputs;
+        const { supply, first, second, rental } = action.targets;
+        return { ...inputs, householdScenarios: { ...scenarios, targets: { supply, first, second, rental } } };
+    }
     const plan = scenarios.plans[action.id];
     if (action.type === "apply") {
+        if (!householdRowsMatchTargets(getHouseholdRows(plan), targets)
+            || (action.id !== "baseline" && !householdRowsMatchTargets(getHouseholdRows(scenarios.plans.baseline), targets))) return inputs;
         return {
             ...applyHouseholdScenario(inputs, plan),
             householdScenarios: { ...scenarios, activeId: action.id },
         };
     }
-    if (action.type === "save" && (plan.locked || !action.plan.name.trim())) return inputs;
+    if (action.type === "save" && (plan.locked || !action.plan.name.trim()
+        || !householdRowsMatchTargets(getHouseholdRows(action.plan), targets))) return inputs;
     const updated = action.type === "lock"
         ? { ...plan, locked: action.locked }
         : { ...action.plan, locked: false, name: action.plan.name.trim() };
-    return { ...inputs, householdScenarios: { ...scenarios, plans: { ...scenarios.plans, [action.id]: updated } } };
+    return { ...inputs, householdScenarios: { ...scenarios, targets, plans: { ...scenarios.plans, [action.id]: updated } } };
 }
 
 export function applyHouseholdScenario(inputs: AnalysisInputs, plan: HouseholdScenario): AnalysisInputs {
