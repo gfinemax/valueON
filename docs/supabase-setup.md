@@ -31,3 +31,19 @@ management screen after the PIN has been set.
 If Supabase is not configured, the app keeps using the browser `localStorage`
 fallback for regular screens. Household adjustments require the configured
 Supabase project and use `NEXT_PUBLIC_SUPABASE_PROJECTS_TABLE=valueon_projects`.
+
+## Set or change the PIN in ValueOn
+
+Run `supabase/valueon_household_pin_settings.sql` once after
+`supabase/valueon_household_admin.sql`. For an existing project, apply only the
+new PIN settings script. Existing PINs are kept.
+
+Open **설정 → 보안 및 시스템 → PIN 설정·변경**. If a PIN exists, enter
+the current PIN and the new four-digit PIN twice. Changing the PIN revokes the
+previous admin session.
+
+For a first-time setup, the database owner issues a one-time code with
+`select valueon_admin.issue_household_setup_code('default');`. Use the configured
+project ID in place of `default` if needed. Enter the returned code and the new PIN
+in ValueOn. The code expires after 15 minutes and is consumed on first use. For a
+forgotten PIN, the database owner can still use `valueon_admin.set_household_pin`.

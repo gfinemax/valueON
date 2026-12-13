@@ -1,11 +1,16 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Settings, Bell, Palette, Globe, Shield, Smartphone, Move } from "lucide-react";
+import { Settings, Bell, Palette, Shield, Smartphone, Move } from "lucide-react";
 import { MobileStatusBar } from "@/components/mobile-status-bar";
 import { useTheme } from "next-themes";
-import { useState, useEffect } from "react";
+import { useSyncExternalStore } from "react";
 import { useSettings } from "@/components/settings-context";
+import { HouseholdPinSettings } from "@/components/unit-mix/household-pin-settings";
+
+const subscribeToMount = () => () => {};
+const getClientMounted = () => true;
+const getServerMounted = () => false;
 
 export default function SettingsPage() {
     const { theme, setTheme } = useTheme();
@@ -17,11 +22,7 @@ export default function SettingsPage() {
         allowItemDeleting,
         setAllowItemDeleting
     } = useSettings();
-    const [mounted, setMounted] = useState(false);
-
-    useEffect(() => {
-        setMounted(true);
-    }, []);
+    const mounted = useSyncExternalStore(subscribeToMount, getClientMounted, getServerMounted);
 
     // Avoid hydration mismatch by only rendering after mounting
     if (!mounted) {
@@ -153,6 +154,7 @@ export default function SettingsPage() {
                     </CardHeader>
                     <CardContent className="p-0">
                         <div className="divide-y divide-border">
+                            <HouseholdPinSettings />
                             <SettingItem
                                 label="생체 인식 로그인"
                                 description="지문 또는 얼굴 인식으로 보안 강화"
