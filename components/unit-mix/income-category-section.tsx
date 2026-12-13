@@ -608,7 +608,9 @@ function IncomeDetailRow({
     onDeleteAllocation?: (id: string) => void;
 }) {
     const isMiscIncome = row.unitType.category === 'MISC';
-    const isMemberAllocation = (row.unitType.category ?? "APARTMENT") === "APARTMENT" && row.allocation.tier !== "General";
+    const isApartment = (row.unitType.category ?? "APARTMENT") === "APARTMENT";
+    const isHousehold = isApartment || row.unitType.category === "RENTAL";
+    const isMemberAllocation = isApartment && row.allocation.tier !== "General";
     const priceInputId = useId();
 
     return (
@@ -637,7 +639,7 @@ function IncomeDetailRow({
                 <div className="text-right flex flex-col items-end gap-1">
                     <div className="text-xs text-slate-500">{isMiscIncome ? '항목 합계' : '평형 합계'}</div>
                     <div className="text-base font-extrabold text-slate-950">{formatKrwEok(row.revenue)}</div>
-                    {isEditMode && (!isMemberAllocation || row.allocation.count === 0) && (
+                    {isEditMode && (!isHousehold || row.allocation.count === 0) && (
                         <Button
                             variant="ghost"
                             size="icon-xs"
@@ -653,7 +655,7 @@ function IncomeDetailRow({
             <div className="mt-3 grid grid-cols-2 gap-3">
                 <div>
                     <label className="mb-1 block text-xs text-slate-500">{isMiscIncome ? '수량' : '세대수'}</label>
-                    {isEditMode && !isMemberAllocation ? (
+                    {isEditMode && !isHousehold ? (
                         <div className="flex items-center gap-1">
                             <Input
                                 type="number"
@@ -666,7 +668,7 @@ function IncomeDetailRow({
                     ) : (
                         <>
                             <div className="text-sm font-semibold text-slate-700">{row.allocation.count}{isMiscIncome ? '건' : '세대'}</div>
-                            {isEditMode && isMemberAllocation && <p className="mt-1 text-xs text-slate-500">상단 세대수 조정에서 변경</p>}
+                            {isEditMode && isHousehold && <p className="mt-1 text-xs text-slate-500">상단 세대수 조정에서 변경</p>}
                         </>
                     )}
                 </div>

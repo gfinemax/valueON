@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { HouseholdAdjustmentDialog } from "@/components/unit-mix/household-adjustment-dialog";
 import {
-    applyHouseholdPresetToInputs, getHouseholdScenarios, snapshotHouseholds,
+    applyHouseholdPresetToInputs, getHouseholdScenarios, householdRentalId, snapshotHouseholds,
     updateHouseholdSupplyArea,
 } from "@/lib/household-allocation";
 import type { AnalysisInputs, HouseholdScenario, HouseholdScenarioAction, HouseholdScenarioId, MemberTier, UnitType } from "@/types";
@@ -92,7 +92,7 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentR
         sum + (allocation.unitTypeId === id && (!tier || allocation.tier === tier) ? allocation.count : 0), 0);
     const apartments = plan.unitTypes.filter((type) => type.category === "APARTMENT");
     const rentals = plan.unitTypes.filter((type) => type.category === "RENTAL");
-    const matchingRental = (type: UnitType) => rentals.find((rental) => rental.id === type.id.replace(/^unit-/, "rental-"));
+    const matchingRental = (type: UnitType) => rentals.find((rental) => rental.id === householdRentalId(type.id));
     const extraRentals = rentals.filter((rental) => !apartments.some((type) => matchingRental(type)?.id === rental.id));
     const showGeneral = totals.general > 0;
     const renderArea = (type: UnitType) => saved.locked ? number.format(type.supplyArea) : (
@@ -235,7 +235,7 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentR
                             </tfoot>
                         </table>
                     </div>
-                    <p className="text-sm text-slate-600">조합원 배정은 상단의 세대수 조정 메뉴에서 변경할 수 있습니다.</p>
+                    <p className="text-sm text-slate-600">전체 세대수와 평형별 배정은 상단의 세대수 조정에서 변경할 수 있습니다.</p>
                     {plan.usePresetPrices && <p className="text-sm text-slate-600">계산에 적용하면 제공 배분표의 평당가도 반영됩니다.</p>}
                     <div className="flex flex-wrap items-center gap-2">
                         {draft && <Button type="button" variant="ghost" size="sm" onClick={() => setDraft()}>변경 취소</Button>}
@@ -263,6 +263,9 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentR
                                         <dt>전체 세대</dt><dd>{number.format(current.total)} → {number.format(totals.total)}</dd>
                                         <dt>조합원</dt><dd>{number.format(current.first + current.second)} → {number.format(totals.first + totals.second)}</dd>
                                         <dt>공공임대</dt><dd>{number.format(current.rental)} → {number.format(totals.rental)}</dd>
+                                        {(current.general > 0 || totals.general > 0) && (
+                                            <><dt>일반분양</dt><dd>{number.format(current.general)} → {number.format(totals.general)}</dd></>
+                                        )}
                                     </dl>
                                 )}
                                 {(confirmation === "preset" || saved.usePresetPrices) && (

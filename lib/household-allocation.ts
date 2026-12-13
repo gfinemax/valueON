@@ -22,45 +22,99 @@ export function getHouseholdScenarios(inputs: AnalysisInputs): HouseholdScenario
     };
 }
 
-export function getMemberSwapOptions(plan: HouseholdScenario) {
-    return plan.unitTypes.filter((type) => type.category === "APARTMENT").map((type) => {
-        const allocations = plan.unitAllocations.filter(({ unitTypeId }) => unitTypeId === type.id);
-        return {
-            type,
-            first: allocations.reduce((sum, row) => sum + (row.tier === "1st" ? row.count : 0), 0),
-            second: allocations.reduce((sum, row) => sum + (row.tier === "2nd" ? row.count : 0), 0),
-        };
-    });
+export const householdGroups = ["first", "second", "rental", "general"] as const;
+export type HouseholdGroup = (typeof householdGroups)[number];
+export type HouseholdCounts = Record<"supply" | HouseholdGroup, number>;
+export interface HouseholdRow extends HouseholdCounts {
+    id: string;
+    name: string;
+    rentalOnly: boolean;
 }
 
-export function swapMemberHouseholds(plan: HouseholdScenario, fromId: string, toId: string, count: number): HouseholdScenario {
-    if (plan.locked || fromId === toId || !Number.isSafeInteger(count) || count <= 0) return plan;
-    const options = getMemberSwapOptions(plan);
-    const from = options.find(({ type }) => type.id === fromId);
-    const to = options.find(({ type }) => type.id === toId);
-    if (!from || !to || count > Math.min(from.first, to.second)) return plan;
+export function householdRentalId(apartmentId: string) {
+    return apartmentId.startsWith("unit-") ? apartmentId.replace(/^unit-/, "rental-") : `rental:${apartmentId}`;
+}
 
-    // Take the same number of homes out of each originating tier before adding them to the receiving tiers.
-    const reduce = (allocations: UnitAllocation[], unitTypeId: string, tier: MemberTier) => {
-        let remaining = count;
-        return allocations.map((row) => {
-            if (row.unitTypeId !== unitTypeId || row.tier !== tier || remaining === 0 || row.count <= 0) return row;
-            const deduction = Math.min(row.count, remaining);
-            remaining -= deduction;
-            return { ...row, count: row.count - deduction };
-        });
-    };
-    const increase = (allocations: UnitAllocation[], unitTypeId: string, tier: MemberTier) => {
-        const index = allocations.findIndex((row) => row.unitTypeId === unitTypeId && row.tier === tier);
-        return index === -1
-            ? [...allocations, createHouseholdAllocation(allocations, unitTypeId, tier, count)]
-            : allocations.map((row, i) => i === index ? { ...row, count: row.count + count } : row);
-    };
-    let allocations = reduce(plan.unitAllocations, fromId, "1st");
-    allocations = reduce(allocations, toId, "2nd");
-    allocations = increase(allocations, toId, "1st");
-    allocations = increase(allocations, fromId, "2nd");
-    return { ...plan, unitAllocations: allocations };
+export function getHouseholdRows(plan: HouseholdScenario): HouseholdRow[] {
+    const rentals = new Map(plan.unitTypes.filter((type) => type.category === "RENTAL").map((type) => [type.id, type]));
+    const count = (id: string, tier?: MemberTier) => plan.unitAllocations.reduce((sum, row) =>
+        sum + (row.unitTypeId === id && (!tier || row.tier === tier) ? row.count : 0), 0);
+    const rows = plan.unitTypes.filter((type) => type.category === "APARTMENT").map((type) => {
+        const rentalId = householdRentalId(type.id);
+        const rental = rentals.get(rentalId);
+        rentals.delete(rentalId);
+        return {
+            id: type.id, name: type.name, rentalOnly: false,
+            supply: (type.totalUnits ?? count(type.id)) + (rental ? rental.totalUnits ?? count(rentalId) : 0),
+            first: count(type.id, "1st"), second: count(type.id, "2nd"), general: count(type.id, "General"),
+            rental: rental ? count(rentalId) : 0,
+        };
+    });
+    return [...rows, ...Array.from(rentals.values(), (type) => ({
+        id: type.id, name: type.name, rentalOnly: true,
+        supply: type.totalUnits ?? count(type.id), first: 0, second: 0, rental: count(type.id), general: 0,
+    }))];
+}
+
+export function sumHouseholdRows(rows: HouseholdCounts[]): HouseholdCounts {
+    return rows.reduce((sum, row) => ({
+        supply: sum.supply + row.supply, first: sum.first + row.first, second: sum.second + row.second,
+        rental: sum.rental + row.rental, general: sum.general + row.general,
+    }), { supply: 0, first: 0, second: 0, rental: 0, general: 0 });
+}
+
+export function householdRowBalance(row: HouseholdCounts) {
+    return row.supply - householdGroups.reduce((sum, group) => sum + row[group], 0);
+}
+
+export function buildHouseholdPlan(plan: HouseholdScenario, target: number, edits: Record<string, HouseholdCounts>): HouseholdScenario | null {
+    if (plan.locked || !Number.isSafeInteger(target) || target <= 0) return null;
+    const original = getHouseholdRows(plan);
+    const rows = original.map((row) => ({ ...row, ...edits[row.id] }));
+    const fixed = sumHouseholdRows(original);
+    const totals = sumHouseholdRows(rows);
+    if (totals.supply !== target || totals.first !== fixed.first || totals.second !== fixed.second || totals.rental !== fixed.rental) return null;
+    if (rows.some((row) => householdRowBalance(row) !== 0
+        || [row.supply, ...householdGroups.map((group) => row[group])].some((count) => !Number.isSafeInteger(count) || count < 0)
+        || (row.rentalOnly && (row.first || row.second || row.general)))) return null;
+
+    const unitTypes = new Map(plan.unitTypes.map((type) => [type.id, type]));
+    let unitAllocations = plan.unitAllocations;
+    for (const row of rows) {
+        const type = unitTypes.get(row.id)!;
+        if (row.rentalOnly) {
+            unitTypes.set(type.id, { ...type, totalUnits: row.rental });
+            unitAllocations = rebalanceCounts(unitAllocations, type.id, undefined, row.rental);
+            continue;
+        }
+        unitTypes.set(type.id, { ...type, totalUnits: row.supply - row.rental });
+        unitAllocations = rebalanceCounts(unitAllocations, type.id, "1st", row.first);
+        unitAllocations = rebalanceCounts(unitAllocations, type.id, "2nd", row.second);
+        unitAllocations = rebalanceCounts(unitAllocations, type.id, "General", row.general, true);
+        const rentalId = householdRentalId(type.id);
+        const rental = unitTypes.get(rentalId);
+        if (rental && rental.category !== "RENTAL") return null;
+        if (!rental && row.rental === 0) continue;
+        unitTypes.set(rentalId, { ...(rental ?? { ...type, id: rentalId, category: "RENTAL", name: `공공임대 ${type.name}` }), totalUnits: row.rental });
+        unitAllocations = rebalanceCounts(unitAllocations, rentalId, undefined, row.rental);
+    }
+    return { ...plan, unitTypes: [...unitTypes.values()], unitAllocations };
+}
+
+function rebalanceCounts(allocations: UnitAllocation[], id: string, tier: MemberTier | undefined, count: number, generalSale = false) {
+    const matches = (row: UnitAllocation) => row.unitTypeId === id && (!tier || row.tier === tier);
+    let delta = count - allocations.reduce((sum, row) => sum + (matches(row) ? row.count : 0), 0);
+    if (delta === 0) return allocations;
+    if (delta > 0 && !allocations.some(matches)) {
+        const added = createHouseholdAllocation(allocations, id, tier ?? "General", count);
+        return [...allocations, generalSale ? { ...added, targetPricePerPyung: 0 } : added];
+    }
+    return allocations.map((row) => {
+        if (!matches(row) || delta === 0) return row;
+        const change = Math.max(-row.count, delta);
+        delta -= change;
+        return { ...row, count: row.count + change };
+    });
 }
 
 export function updateHouseholdScenario(inputs: AnalysisInputs, action: HouseholdScenarioAction): AnalysisInputs {
@@ -97,7 +151,7 @@ export function applyHouseholdScenario(inputs: AnalysisInputs, plan: HouseholdSc
     }));
     const allocations = plan.unitAllocations.map((allocation) => {
         const current = currentAllocations.get(allocation.id);
-        if (plan.usePresetPrices) {
+        if (plan.usePresetPrices && defaultValues.unitAllocations.some((preset) => preset.id === allocation.id)) {
             return { ...allocation, note: current?.note ?? allocation.note };
         }
         return { ...allocation, ...current, count: allocation.count };
@@ -165,7 +219,7 @@ export function updateHouseholdCountInInputs(inputs: AnalysisInputs, unitTypeId:
 
 export function updateHouseholdSupplyArea(inputs: AnalysisInputs, unitTypeId: string, area: number): AnalysisInputs {
     if (!Number.isFinite(area) || area <= 0) return inputs;
-    const rentalId = unitTypeId.startsWith("unit-") ? unitTypeId.replace("unit-", "rental-") : undefined;
+    const rentalId = householdRentalId(unitTypeId);
     return {
         ...inputs,
         unitTypes: inputs.unitTypes.map((type) => type.id === unitTypeId || type.id === rentalId ? { ...type, supplyArea: area } : type),
