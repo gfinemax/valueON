@@ -226,6 +226,7 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
     if (remaining <= 0) return;
     // When second-tier members participate, close existing price gaps first.
     if (!firstOnly) {
+      for (const m of seconds) m.gapNeeded = Math.max(0, m.gapNeeded - m.extra);
       const required = seconds.reduce((sum, m) => sum + m.gapNeeded * m.count, 0);
       const scale = required > remaining ? remaining / required : 1;
       for (const m of seconds) m.extra += m.gapNeeded * scale;
@@ -260,9 +261,52 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
     distribute(scope === "firstThenSecond" ? seconds : members, inputs.residualDeficitBasis, false);
   }
   const residualAllocated = afterFirst - remaining;
+  // Apply edits after the automatic calculation so untouched first-tier rows stay unchanged.
+  const manual = enabled && scope !== "second" ? inputs.manualFirst : undefined;
+  const previousSecond = seconds.reduce((sum, m) => sum + m.extra * m.count, 0);
+  if (manual && Object.keys(manual).length) {
+    const increases = [];
+    let released = 0;
+    for (const m of firstMembers) {
+      const requested = manual[m.price.allocationId];
+      if (!Number.isSafeInteger(requested) || requested < 0) continue;
+      const ceiling = is34(m.type) ? Math.max(0, 1_300_000_000 - m.price.totalPrice) : Infinity;
+      const target = Math.min(requested, ceiling, Math.max(m.extra, m.cap));
+      if (target > m.extra) increases.push({ m, delta: target - m.extra });
+      else {
+        released += (m.extra - target) * m.count;
+        m.extra = target;
+      }
+    }
+    // Only the part above the minimum price gap can be returned by the second tier.
+    const spare = seconds.map(second => {
+      let required = 0;
+      for (const pair of pairs) {
+        if (pair.seconds.includes(second)) {
+          required = Math.max(required, pair.first.price.totalPrice + pair.first.extra + gap - second.price.totalPrice);
+        }
+      }
+      return { second, value: Math.max(0, second.extra - required) };
+    });
+    const available = spare.reduce((sum, r) => sum + r.value * r.second.count, 0);
+    const wanted = increases.reduce((sum, r) => sum + r.delta * r.m.count, 0);
+    const used = Math.min(wanted, remaining + released + available);
+    for (const { m, delta } of increases) m.extra += delta * (used / wanted);
+    if (released > used) {
+      const outstanding = remaining;
+      remaining = released - used;
+      distribute(seconds, inputs.residualDeficitBasis ?? inputs.deficitBasis, false);
+      remaining += outstanding;
+    } else {
+      const refund = Math.max(0, used - released - remaining);
+      remaining = Math.max(0, remaining + released - used);
+      if (available > 0) for (const { second, value } of spare) second.extra -= value * Math.min(1, refund / available);
+    }
+  }
+  const secondAdjustment = seconds.reduce((sum, m) => sum + m.extra * m.count, 0) - previousSecond;
   const allocatedTotal = budget - (remaining < 0.001 ? 0 : remaining);
   const additionalPerPyung = memberArea ? allocatedTotal / memberArea : 0;
-  const extras = new Map(eligible.map(m => [m.price.allocationId, m.extra]));
+  const extras = new Map(members.map(m => [m.price.allocationId, m.extra]));
   calculatedUnitPricing.forEach((pricing) => {
     const allocation = inputs.unitAllocations.find((item) => item.id === pricing.allocationId);
     pricing.baseTotalPrice = pricing.totalPrice;
@@ -275,6 +319,8 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   });
   function memberRow(member: typeof members[number], difference: number | null) {
     return {
+      allocationIds: [member.price.allocationId],
+      requestedExtra: member.price.tier === "1st" ? manual?.[member.price.allocationId] : undefined,
       count: member.count,
       name: member.type.name,
       is84: is34(member.type),
@@ -306,7 +352,7 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   }
 
   return {
-    deficitAllocation: { enabled, scope, residualAllocated, comparisons, secondComparisons, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },
+    deficitAllocation: { enabled, scope, residualAllocated, secondAdjustment, comparisons, secondComparisons, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },
     totalProjectCost,
     costPerPyung,
     estimatedPrices: {

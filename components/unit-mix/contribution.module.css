@@ -76,3 +76,8 @@
   .bar {grid-template-columns:55px 1fr 85px; gap:6px; font-size:12px}
   .scroll th:first-child {position:sticky;left:0;background:#f5f7fa}
 }
+
+.extraInput {display:grid; justify-items:end; gap:4px}
+.extraInput input {width:92px; border:1px solid #a6cfc5; border-radius:7px; padding:6px 8px; text-align:right; background:#fff; color:var(--mint); font-weight:700}
+.extraInput input:focus {outline:2px solid #0e876b; outline-offset:1px}
+.extraInput button {font-size:11px; color:#1d4ed8; cursor:pointer}

@@ -49,16 +49,42 @@ function NumberField({ label, value, unit, change, step = 1, min = 0 }: {
 function groupComparisons(rows: MemberComparison[]) {
     const groups = new Map<string, typeof rows[number]>();
     for (const row of rows) {
-        const key = [row.area, row.base, row.extra, row.difference].join("/");
+        const key = [row.area, row.base, row.extra, row.difference, row.requestedExtra].join("/");
         const previous = groups.get(key);
         groups.set(key, previous
-            ? { ...row, count: previous.count + row.count, name: row.area + "평" }
+            ? { ...row, allocationIds: [...previous.allocationIds, ...row.allocationIds], count: previous.count + row.count, name: row.area + "평" }
             : { ...row });
     }
     return Array.from(groups.values());
 }
 
-function PriceTable({ rows, gap }: { rows: MemberComparison[]; gap: number }) {
+type ChangeExtra = (ids: string[], amount?: number) => void;
+
+function ExtraInput({ row, change }: { row: MemberComparison; change: ChangeExtra }) {
+    const [editing, setEditing] = useState<string | null>(null);
+    const manual = row.requestedExtra !== undefined;
+    const value = row.requestedExtra ?? row.extra;
+    return <div className={s.extraInput}>
+        <input aria-label={row.name + " 1차 추가분담금 만원"} inputMode="numeric"
+            value={editing ?? man(value)}
+            onFocus={e => {
+                setEditing(String(Math.round(value / 10000)));
+                e.target.select();
+            }}
+            onChange={e => {
+                const text = e.target.value.replaceAll(",", "");
+                if (!/^\d{0,8}$/.test(text)) return;
+                setEditing(text);
+                change(row.allocationIds, text === "" ? undefined : Number(text) * 10000);
+            }}
+            onBlur={() => setEditing(null)}
+            onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+        {manual && <button type="button" aria-label={row.name + " 자동 계산 복원"}
+            onClick={() => change(row.allocationIds)}>자동 복원</button>}
+    </div>;
+}
+
+function PriceTable({ rows, gap, change }: { rows: MemberComparison[]; gap: number; change?: ChangeExtra }) {
     return <>
         <div className={s.scroll}>
             <table><thead><tr>{["평형", "세대수", "평당가", "기준 분담금", "추가분담금", "최종 분담금", "2차 − 1차"].map(label =>
@@ -66,7 +92,9 @@ function PriceTable({ rows, gap }: { rows: MemberComparison[]; gap: number }) {
                 <tbody>{rows.map((row, i) => <tr key={i}>
                     <th>{row.name.endsWith("평") ? row.name : row.name + " · " + row.area + "평"}</th><td>{row.count}</td>
                     {[row.base / row.area, row.base, row.extra, row.final].map((value, j) =>
-                        <td key={j} title={formatKoreanCurrency(Math.round(value)) + "원"}>{man(value)}</td>)}
+                        <td key={j} title={formatKoreanCurrency(Math.round(value)) + "원"}>
+                            {j === 2 && change ? <ExtraInput key={row.allocationIds.join(",")} row={row} change={change} /> : <>{man(value)}{j === 2 && row.requestedExtra !== undefined && " (수동)"}</>}
+                        </td>)}
                     <td className={row.difference !== null && Math.round(row.difference) < gap ? s.error : ""}>{row.difference === null ? "—" : man(row.difference)}</td>
                 </tr>)}</tbody>
             </table>
@@ -113,6 +141,16 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
         if (!canEdit) return;
         setMessage("");
         setDrafts(prev => ({ ...prev, [slot]: { ...plan, ...patch } }));
+    };
+    const canAdjust = canEdit && valid && a.enabled && a.scope !== "second";
+    const hasManual = rows.some(row => row.requestedExtra !== undefined);
+    const changeExtra: ChangeExtra = (ids, amount) => {
+        const manualFirst = { ...plan.manualFirst };
+        for (const id of ids) {
+            if (amount === undefined) delete manualFirst[id];
+            else manualFirst[id] = amount;
+        }
+        update({ manualFirst: Object.keys(manualFirst).length ? manualFirst : undefined });
     };
     function save(apply: boolean) {
         if (!canEdit || !valid || (apply && !unlocked)) return;
@@ -190,7 +228,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                     <label className={s.scope}>추가분담금 배분대상<select value={plan.scope} onChange={e => {
                         const scope = e.target.value as ContributionPlan["scope"];
                         if (scope === "fixedSecond") {
-                            update({ scope, fixedSecondTotal: Math.round(secondExtra),
+                            update({ scope, fixedSecondTotal: Math.round(secondExtra - a.secondAdjustment),
                                 residualBasis: staged ? plan.residualBasis ?? "area" : plan.basis });
                         } else update({ scope });
                     }}>
@@ -200,7 +238,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                         <NumberField label="2차 고정 총액" unit="억원" step={0.01}
                             value={(plan.fixedSecondTotal ?? 0) / 1e8}
                             change={v => update({ fixedSecondTotal: Math.round(v * 1e8) })} />
-                        <p>선택 당시 2차 추가분담금 총액을 유지하고 나머지를 1차에 배분합니다. 부족금이 고정액보다 작으면 2차도 부족금까지만 반영합니다.</p>
+                        <p>수동 조정 전에는 선택 당시 2차 추가분담금 총액을 유지하고 나머지를 1차에 배분합니다. 부족금이 고정액보다 작으면 2차도 부족금까지만 반영합니다.</p>
                         {plan.fixedSecondTotal === 0 && <p>현재 2차 추가분담금은 0원입니다. 잔여 부족금을 2차가 부담할 경우 위 고정 총액에 입력하세요.</p>}
                         <p>1차 34평 최종 상한은 13억원입니다. 최소 차액에 따라 더 낮아질 수 있습니다.</p>
                         <label>2차 배분 방식<select value={plan.residualBasis ?? "area"} onChange={e => update({ residualBasis: e.target.value as ContributionPlan["basis"] })}>
@@ -210,6 +248,9 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                     <label>{staged || fixedSecond ? "1차 배분 방식" : "배분 방식"}<select value={plan.basis} onChange={e => update({ basis: e.target.value as ContributionPlan["basis"] })}>
                         {basisOptions}
                     </select></label>
+                    {hasManual && !fixedSecond && !staged && <label>2차 조정분 배분<select value={plan.residualBasis ?? plan.basis} onChange={e => update({ residualBasis: e.target.value as ContributionPlan["basis"] })}>
+                        {basisOptions}
+                    </select></label>}
                     {plan.scope === "second" && <p>1차는 기준 분담금을 유지하고, 부족금 전액을 2차 조합원에게만 배분합니다.</p>}
                     {staged && <>
                         <label>잔여액 배분<select value={plan.residualBasis ?? "area"} onChange={e => update({ residualBasis: e.target.value as ContributionPlan["basis"] })}>
@@ -233,12 +274,20 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
             <div className={s.results}>
                 <article>
                     <div className={s.row}><h3>1차조합원</h3><small>세대당 · 단위 만원</small></div>
-                    <PriceTable rows={rows} gap={gap} />
+                    <PriceTable rows={rows} gap={gap} change={canAdjust ? changeExtra : undefined} />
+                    {canAdjust && <p>추가분담금 칸에 세대당 금액을 만원 단위로 입력하세요. 줄인 금액은 2차에 자동 배분합니다. 34평 최종 상한은 13억원입니다.</p>}
+                    {hasManual && <>
+                        <p>수동 조정에 따른 2차 변동액 {a.secondAdjustment >= 0 ? "+" : "−"}{formatKrwEok(Math.abs(a.secondAdjustment), 4)}
+                            {canEdit && <button type="button" className="ml-3 font-semibold text-blue-700" onClick={() => update({ manualFirst: undefined })}>전체 자동 복원</button>}
+                        </p>
+                        {rows.map((row, i) => row.requestedExtra !== undefined && Math.abs(row.requestedExtra - row.extra) > 0.5 &&
+                            <p className={s.error} key={i}>{row.name}은 상한·최소 차액 또는 필요 금액에 따라 {man(row.extra)}만원만 반영됩니다.</p>)}
+                    </>}
                     {a.scope === "fixedSecond" && a.comparisons.some(r => r.is84 && r.base > 1_300_000_000) &&
                         <p className={s.error}>34평 기준 분담금이 이미 13억원을 초과해 추가분담금만으로 상한을 맞출 수 없습니다.</p>}
                     {!!violations.length && <p className={s.error}>{violations.map(row => row.name).join(", ")}의 차액이 {formatKrwEok(gap, 4)} 미만입니다. 기본 단가를 확인하세요.</p>}
-                    {staged && valid && a.enabled && <p>1차 우선 배분 {formatKrwEok(a.allocatedTotal - a.residualAllocated, 2)} · 잔여액 배분({a.scope === "firstThenSecond" ? "2차" : "전체"}) {formatKrwEok(a.residualAllocated, 2)}</p>}
-                    {a.scope !== "first" && a.enabled && <p>1차 추가분담금 {formatKrwEok(Math.max(0, a.allocatedTotal - secondExtra), 2)} · 2차 추가분담금 {formatKrwEok(Math.max(0, secondExtra), 2)}</p>}
+                    {staged && !hasManual && valid && a.enabled && <p>1차 우선 배분 {formatKrwEok(a.allocatedTotal - a.residualAllocated, 2)} · 잔여액 배분({a.scope === "firstThenSecond" ? "2차" : "전체"}) {formatKrwEok(a.residualAllocated, 2)}</p>}
+                    {(a.scope !== "first" || hasManual) && a.enabled && <p>1차 추가분담금 {formatKrwEok(Math.max(0, a.allocatedTotal - secondExtra), 2)} · 2차 추가분담금 {formatKrwEok(Math.max(0, secondExtra), 2)}</p>}
                     <div className={a.remainingDeficit > 0 ? s.warning : s.ok}>
                         {!a.enabled ? "자동 배분이 꺼져 있어 기본 수입만 반영합니다." :
                             !a.memberCount ? "배분 대상 세대수와 공급면적을 확인하세요." :

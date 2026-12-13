@@ -589,3 +589,31 @@ console.log('PASS: household migration, prices, 20.16-billion-won deficit alloca
     assert.equal(run(90000000000,high).price,1300000000);
     console.log('PASS: fixed second-tier total, falling deficit, 34-pyeong ceiling, shortfall and persistence');
 }
+
+{
+    const initial = structuredClone(weightedCost);
+    const base = calculateAnalysisResult({...initial,allocateDeficitToMembers:false}).totalRevenue;
+    initial.advancedCategories[0].items[0].amount = base + 35164400000;
+    for (const scope of ['fixedSecond','firstThenSecond','first']) {
+        const plan = {...currentContributionPlan(initial),scope,fixedSecondTotal:8461000000,residualBasis:'area'};
+        const auto = calculateAnalysisResult(applyContributionPlan(initial,plan,false)).deficitAllocation;
+        const ids = auto.comparisons.filter(r=>r.is84).flatMap(r=>r.allocationIds);
+        assert.ok(ids.length);
+        const manualFirst = Object.fromEntries(ids.map(id=>[id,250000000]));
+        const applied = applyContributionPlan(initial,{...plan,manualFirst},false);
+        const result = calculateAnalysisResult(applied);
+        const a = result.deficitAllocation;
+        assert.equal(Math.round(a.secondAdjustment),1680000000);
+        assert.equal(Math.round(a.remainingDeficit), Math.round(auto.remainingDeficit));
+        assert.ok(a.comparisons.filter(r=>r.is84).every(r=>r.final===1270000000 && r.extra===250000000));
+        assert.deepEqual(a.comparisons.filter(r=>!r.is84).map(r=>r.extra),auto.comparisons.filter(r=>!r.is84).map(r=>r.extra));
+        assert.ok(a.comparisons.every(r=>Math.round(r.difference)>=plan.gap));
+        assert.equal(Math.round(result.unitPricing.reduce((sum,p)=>sum+p.revenueContribution,0)),Math.round(result.totalRevenue));
+        assert.deepEqual(currentContributionPlan(normalizePersistedData({version:16,inputs:JSON.parse(JSON.stringify(applied))})).manualFirst, manualFirst);
+        assert.deepEqual(calculateAnalysisResult(applyContributionPlan(applied,plan,false)).deficitAllocation,auto);
+        const override = value=>calculateAnalysisResult({...applied, manualFirst:Object.fromEntries(ids.map(id=>[id,value]))}).deficitAllocation;
+        assert.ok(override(0).comparisons.filter(r=>r.is84).every(r=>r.extra===0));
+        assert.ok(override(350000000).comparisons.filter(r=>r.is84).every(r=>r.final===1300000000));
+    }
+    console.log('PASS: 34-pyeong manual 25000, transfer 16.8억, cap, reset, zero and persistence');
+}
