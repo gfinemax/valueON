@@ -4,8 +4,11 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { buildHouseholdPlan, getHouseholdRows, householdRowBalance, sumHouseholdRows } from "@/lib/household-allocation";
-import type { HouseholdCounts } from "@/lib/household-allocation";
+import {
+    describeHouseholdBalance, formatHouseholds as format, HouseholdAdjustmentActions, householdLabels as labels,
+} from "@/components/unit-mix/household-adjustment-actions";
+import { buildHouseholdPlan, fixedHouseholdGroups, getHouseholdRows, householdRowBalance, sumHouseholdRows } from "@/lib/household-allocation";
+import type { HouseholdCounts, HouseholdRow } from "@/lib/household-allocation";
 import type { HouseholdScenario, HouseholdScenarioId } from "@/types";
 
 interface PlanChoice {
@@ -13,17 +16,8 @@ interface PlanChoice {
     plan: HouseholdScenario;
 }
 
-const fixedFields = ["first", "second", "rental"] as const;
+const fixedFields = fixedHouseholdGroups;
 const fields = ["supply", ...fixedFields, "general"] as const;
-const labels: Record<keyof HouseholdCounts, string> = {
-    supply: "공급 세대수",
-    first: "1차 조합원",
-    second: "2차 조합원",
-    rental: "공공임대",
-    general: "일반분양",
-};
-const countFormat = new Intl.NumberFormat("ko-KR");
-const format = (count: number) => Number.isFinite(count) ? countFormat.format(count) : "—";
 const parse = (value: string) => value === "" ? Number.NaN : Number(value);
 const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const stickyCell = "sticky left-0 z-10 bg-inherit px-3 py-2 text-left";
@@ -74,14 +68,14 @@ export function HouseholdAdjustmentDialog({ choices, initialId, onReview }: {
 function AllocationGrid({ plan, onReview }: { plan: HouseholdScenario; onReview: (plan: HouseholdScenario) => void }) {
     const original = getHouseholdRows(plan);
     const fixed = sumHouseholdRows(original);
-    const [targetText, setTargetText] = useState(() => String(fixed.supply));
+    const [targetText, setTargetText] = useState<string | null>(null);
     const [edits, setEdits] = useState<Record<string, Partial<Record<keyof HouseholdCounts, string>>>>({});
     const rows = original.map((row) => ({
         ...row,
         ...Object.fromEntries(Object.entries(edits[row.id] ?? {}).map(([field, value]) => [field, parse(value)])),
     }));
-    const target = parse(targetText);
     const totals = sumHouseholdRows(rows);
+    const target = targetText === null ? totals.supply : parse(targetText);
     const supplyDifference = target - totals.supply;
     const balance = householdRowBalance(totals);
     const fixedTotal = fixed.first + fixed.second + fixed.rental;
@@ -90,6 +84,20 @@ function AllocationGrid({ plan, onReview }: { plan: HouseholdScenario; onReview:
         && next.unitTypes.some((type) => type.id === row.unitTypeId && type.category === "APARTMENT"));
     const mismatchedRows = rows.filter((row) => householdRowBalance(row) !== 0).length;
     const hasInvalidCounts = rows.some((row) => fields.some((field) => !validCount(row[field])));
+    const updateRows = (updated: HouseholdRow[]) => {
+        setEdits((previous) => {
+            const nextEdits = { ...previous };
+            for (const row of updated) {
+                const before = rows.find((item) => item.id === row.id);
+                const values = { ...nextEdits[row.id] };
+                for (const field of fields) {
+                    if (!Object.is(before?.[field], row[field])) values[field] = String(row[field]);
+                }
+                nextEdits[row.id] = values;
+            }
+            return nextEdits;
+        });
+    };
 
     return (
         <form className="grid min-w-0 gap-4" noValidate onSubmit={(event) => {
@@ -97,19 +105,44 @@ function AllocationGrid({ plan, onReview }: { plan: HouseholdScenario; onReview:
             if (next) onReview(next);
         }}>
             <div className="flex flex-wrap items-end gap-3">
-                <label className="grid gap-1 text-sm font-semibold">
-                    사업 전체 세대수
-                    <Input className="w-32 text-center tabular-nums" type="number" min={Math.max(1, fixedTotal)} step={1}
-                        value={targetText} aria-invalid={!validCount(target) || target < Math.max(1, fixedTotal)}
-                        onChange={(event) => setTargetText(event.target.value)} />
-                </label>
-                {fixedFields.map((field) => (
-                    <dl key={field} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-                        <dt className="text-xs text-slate-600">{labels[field]} 고정</dt>
-                        <dd className="font-semibold tabular-nums">{format(fixed[field])}세대</dd>
-                    </dl>
-                ))}
+                <div className="grid gap-1">
+                    <label className="grid gap-1 text-sm font-semibold">
+                        사업 전체 세대수
+                        <Input className="w-32 text-center tabular-nums" type="number" min={Math.max(1, fixedTotal)} step={1}
+                            value={targetText ?? (Number.isFinite(target) ? target : "")}
+                            aria-invalid={!validCount(target) || target < Math.max(1, fixedTotal)}
+                            onChange={(event) => setTargetText(event.target.value)} />
+                    </label>
+                    {targetText === null ? (
+                        <span className="text-xs text-muted-foreground">평형별 공급 합계 자동 반영</span>
+                    ) : (
+                        <Button type="button" variant="link" size="xs" className="h-auto justify-start px-0" onClick={() => setTargetText(null)}>
+                            공급 합계 사용
+                        </Button>
+                    )}
+                </div>
+                <div className="flex flex-wrap gap-2" aria-label="그룹별 고정 정원">
+                    {fixedFields.map((field) => {
+                        const difference = totals[field] - fixed[field];
+                        return (
+                            <dl key={field} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+                                <dt className="text-xs text-slate-600">{labels[field]} 배정 / 고정</dt>
+                                <dd className="font-semibold tabular-nums">
+                                    {format(totals[field])} / {format(fixed[field])}세대
+                                    {Number.isFinite(difference) && difference !== 0 && (
+                                        <span className="ml-1 text-amber-800">({difference > 0 ? "+" : "−"}{format(Math.abs(difference))})</span>
+                                    )}
+                                </dd>
+                            </dl>
+                        );
+                    })}
+                </div>
             </div>
+
+            <div role="status" className={next ? "text-sm font-semibold text-emerald-800" : "text-sm font-semibold text-amber-900"}>
+                {next ? `전체 배정 일치 · ${format(target)}세대` : "전체 확인 필요 · 아래 배정 상태와 고정 정원을 확인해 주세요."}
+            </div>
+            <HouseholdAdjustmentActions rows={rows} original={original} fixed={fixed} totals={totals} onUpdate={updateRows} />
 
             <div className="max-h-[min(48dvh,32rem)] overflow-auto rounded-lg border border-slate-200"
                 tabIndex={0} role="region" aria-label="주택형별 전체 세대 배정표">
@@ -142,11 +175,17 @@ function AllocationGrid({ plan, onReview }: { plan: HouseholdScenario; onReview:
                                         </td>
                                     ))}
                                     <td className="min-w-28 whitespace-nowrap px-3 py-2">
-                                        {remaining === 0 ? "완료" : (
+                                        {remaining === 0 ? "평형 일치" : (
                                             <span className="font-medium text-amber-800">
-                                                {!Number.isFinite(remaining) ? "입력 확인" :
-                                                    remaining > 0 ? format(remaining) + "세대 미배정" : format(-remaining) + "세대 초과"}
+                                                {describeHouseholdBalance(remaining)}
                                             </span>
+                                        )}
+                                        {validCount(remaining) && remaining > 0 && !row.rentalOnly && (
+                                            <Button type="button" variant="link" size="xs" className="mx-auto block px-0"
+                                                aria-label={row.name + " 미배정분 일반분양으로 배정"}
+                                                onClick={() => updateRows([{ ...row, general: row.general + remaining }])}>
+                                                일반분양 +{format(remaining)}
+                                            </Button>
                                         )}
                                     </td>
                                 </tr>
@@ -183,7 +222,6 @@ function AllocationGrid({ plan, onReview }: { plan: HouseholdScenario; onReview:
                 {mismatchedRows > 0 && !hasInvalidCounts && (
                     <p className="text-amber-800">배정 상태를 확인해 {format(mismatchedRows)}개 평형의 공급과 배정을 맞춰 주세요.</p>
                 )}
-                {next && <p className="text-emerald-700">총 {format(target)}세대의 공급과 배정이 모두 일치합니다.</p>}
                 {missingPrice && <p className="text-amber-800">단가가 0원인 일반분양이 있습니다. 계산 적용 후 수입 상세에서 기본 평당 단가를 입력할 수 있습니다.</p>}
             </div>
             <DialogFooter>

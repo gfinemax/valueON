@@ -22,7 +22,8 @@ export function getHouseholdScenarios(inputs: AnalysisInputs): HouseholdScenario
     };
 }
 
-export const householdGroups = ["first", "second", "rental", "general"] as const;
+export const fixedHouseholdGroups = ["first", "second", "rental"] as const;
+export const householdGroups = [...fixedHouseholdGroups, "general"] as const;
 export type HouseholdGroup = (typeof householdGroups)[number];
 export type HouseholdCounts = Record<"supply" | HouseholdGroup, number>;
 export interface HouseholdRow extends HouseholdCounts {
@@ -67,6 +68,49 @@ export function householdRowBalance(row: HouseholdCounts) {
     return row.supply - householdGroups.reduce((sum, group) => sum + row[group], 0);
 }
 
+export function changeHouseholdSupply(row: HouseholdRow, delta: number, adjustGeneral: boolean): HouseholdRow | null {
+    const supply = row.supply + delta;
+    const general = adjustGeneral ? row.general + delta : row.general;
+    if (!Number.isSafeInteger(delta) || !delta || !validHouseholdCount(supply)
+        || (adjustGeneral && (row.rentalOnly || !validHouseholdCount(general)))) return null;
+    return { ...row, supply, general };
+}
+
+export function moveHouseholdAllocation(from: HouseholdRow, to: HouseholdRow, group: HouseholdGroup, count: number, alreadyEntered = 0) {
+    if (from.id === to.id || ((from.rentalOnly || to.rentalOnly) && group !== "rental")
+        || !validHouseholdCount(from[group]) || !validHouseholdCount(to[group])
+        || !Number.isSafeInteger(count) || count < 1 || count > from[group]
+        || !validHouseholdCount(alreadyEntered) || alreadyEntered > to[group]
+        || (alreadyEntered > 0 && count > alreadyEntered)) return null;
+    const destination = alreadyEntered ? to[group] : to[group] + count;
+    if (!validHouseholdCount(destination)) return null;
+    return {
+        from: { ...from, [group]: from[group] - count },
+        to: { ...to, [group]: destination },
+    };
+}
+
+export function suggestGeneralAllocation(original: HouseholdRow, row: HouseholdRow, fixed: HouseholdCounts, totals: HouseholdCounts) {
+    const available = row.supply - original.supply - Math.max(0, row.general - original.general);
+    if (original.id !== row.id || row.rentalOnly || householdRowBalance(row) !== 0
+        || !householdGroups.every((group) => validHouseholdCount(row[group]))
+        || !validHouseholdCount(available) || available === 0) return null;
+    let remaining = available;
+    const next = { ...row };
+    for (const group of fixedHouseholdGroups) {
+        const excess = Math.min(totals[group] - fixed[group], row[group] - original[group], remaining);
+        if (!Number.isSafeInteger(excess) || excess <= 0) continue;
+        next[group] -= excess;
+        next.general += excess;
+        remaining -= excess;
+    }
+    return remaining < available ? next : null;
+}
+
+function validHouseholdCount(value: number) {
+    return Number.isSafeInteger(value) && value >= 0;
+}
+
 export function buildHouseholdPlan(plan: HouseholdScenario, target: number, edits: Record<string, HouseholdCounts>): HouseholdScenario | null {
     if (plan.locked || !Number.isSafeInteger(target) || target <= 0) return null;
     const original = getHouseholdRows(plan);
@@ -75,7 +119,7 @@ export function buildHouseholdPlan(plan: HouseholdScenario, target: number, edit
     const totals = sumHouseholdRows(rows);
     if (totals.supply !== target || totals.first !== fixed.first || totals.second !== fixed.second || totals.rental !== fixed.rental) return null;
     if (rows.some((row) => householdRowBalance(row) !== 0
-        || [row.supply, ...householdGroups.map((group) => row[group])].some((count) => !Number.isSafeInteger(count) || count < 0)
+        || [row.supply, ...householdGroups.map((group) => row[group])].some((count) => !validHouseholdCount(count))
         || (row.rentalOnly && (row.first || row.second || row.general)))) return null;
 
     const unitTypes = new Map(plan.unitTypes.map((type) => [type.id, type]));

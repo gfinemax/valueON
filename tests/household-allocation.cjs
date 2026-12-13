@@ -20,7 +20,11 @@ function load(relative) {
 }
 const { defaultValues, householdPreset } = load('constants/defaultValues.ts');
 const { calculateAnalysisResult } = load('lib/analysis.ts');
-const { applyHouseholdPresetToInputs, updateHouseholdCountInInputs, updateHouseholdSupplyArea, getHouseholdScenarios, buildHouseholdPlan, getHouseholdRows, sumHouseholdRows, snapshotHouseholds, updateHouseholdScenario } = load('lib/household-allocation.ts');
+const {
+    applyHouseholdPresetToInputs, updateHouseholdCountInInputs, updateHouseholdSupplyArea, getHouseholdScenarios,
+    buildHouseholdPlan, changeHouseholdSupply, getHouseholdRows, householdRowBalance, moveHouseholdAllocation,
+    sumHouseholdRows, snapshotHouseholds, suggestGeneralAllocation, updateHouseholdScenario,
+} = load('lib/household-allocation.ts');
 const { normalizeInputs } = load('hooks/useCalculator.ts');
 const inputs = structuredClone(defaultValues);
 const scenarios = getHouseholdScenarios(inputs);
@@ -32,7 +36,29 @@ const rows = Object.fromEntries(getHouseholdRows(allocationPlan).map((row) => [r
 const row59a = rows['unit-59a'];
 const row59b = rows['unit-59b'];
 const row59c = rows['unit-59c'];
-assert.deepEqual(sumHouseholdRows(Object.values(rows)), { supply: 262, first: 150, second: 94, rental: 18, general: 0 });
+const fixedCounts = sumHouseholdRows(Object.values(rows));
+assert.deepEqual(fixedCounts, { supply: 262, first: 150, second: 94, rental: 18, general: 0 });
+const supplied = changeHouseholdSupply(row59c, 2, true);
+assert.equal(supplied.supply, 40);
+assert.equal(supplied.general, 2);
+assert.equal(householdRowBalance(supplied), 0);
+assert.equal(changeHouseholdSupply(supplied, -2, true).general, 0);
+assert.equal(changeHouseholdSupply(supplied, -3, true), null);
+assert.equal(changeHouseholdSupply(row59c, 2, false).general, 0);
+const transferred = moveHouseholdAllocation(row59b, row59c, 'second', 1);
+assert.equal(transferred.from.second, 6);
+assert.equal(transferred.to.second, 11);
+assert.equal(householdRowBalance(transferred.from), 1);
+assert.equal(householdRowBalance(transferred.to), -1);
+assert.equal(moveHouseholdAllocation(row59b, row59c, 'second', 8), null);
+const manual = { ...row59c, supply: 40, second: 11, rental: 13 };
+const manualTotals = sumHouseholdRows(Object.values({ ...rows, 'unit-59c': manual }));
+assert.deepEqual(suggestGeneralAllocation(row59c, manual, fixedCounts, manualTotals), supplied);
+assert.equal(suggestGeneralAllocation(row59c, row59c, fixedCounts, manualTotals), null);
+const reconciled = moveHouseholdAllocation(row59b, manual, 'second', 1, 1);
+assert.equal(reconciled.from.second, 6);
+assert.equal(reconciled.to.second, 11);
+assert.equal(moveHouseholdAllocation(row59b, manual, 'second', 2, 1), null);
 assert.equal(buildHouseholdPlan(allocationPlan, 270, {}), null);
 assert.equal(buildHouseholdPlan(allocationPlan, 270, { 'unit-59a': { ...row59a, supply: 96 } }), null);
 assert.equal(buildHouseholdPlan(allocationPlan, 262, { 'unit-59a': { ...row59a, first: 56, second: 32 } }), null);
