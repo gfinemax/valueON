@@ -668,7 +668,7 @@ function IncomeDetailRow({
                     ) : (
                         <>
                             <div className="text-sm font-semibold text-slate-700">{row.allocation.count}{isMiscIncome ? '건' : '세대'}</div>
-                            {isEditMode && isHousehold && <p className="mt-1 text-xs text-slate-500">상단 세대수 조정에서 변경</p>}
+                            {isEditMode && isHousehold && <p className="mt-1 text-xs text-slate-500">상단 평형별 배정에서 변경</p>}
                         </>
                     )}
                 </div>

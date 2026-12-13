@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { HouseholdAdjustmentDialog } from "@/components/unit-mix/household-adjustment-dialog";
 import { HouseholdAdminPinDialog } from "@/components/unit-mix/household-admin-pin-dialog";
+import { HouseholdTargetsDialog } from "@/components/unit-mix/household-targets-dialog";
 import { describeHouseholdBalance, formatHouseholds as format, householdLabels } from "@/components/unit-mix/household-adjustment-actions";
 import {
     applyHouseholdPresetToInputs, applyHouseholdRowEdits, buildHouseholdPlan, generalHouseholdTarget,
@@ -57,11 +58,9 @@ function SupplyAreaInput({ type, onChange }: { type: UnitType; onChange: (area: 
     );
 }
 
-export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage, isSaving, error, onUnlock, onChange }: {
+export function UnitConfigPanel({ inputs, visible, canManage, isSaving, error, onUnlock, onChange }: {
     inputs: AnalysisInputs;
     visible: boolean;
-    selected: HouseholdScenarioId;
-    onSelect: (id: HouseholdScenarioId) => void;
     canManage: boolean;
     isSaving: boolean;
     error: string;
@@ -71,6 +70,8 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
     const scenarios = getHouseholdScenarios(inputs);
     const { activeId, plans } = scenarios;
     const targets = getHouseholdTargets(scenarios);
+    const [selected, setSelected] = useState<HouseholdScenarioId>("baseline");
+    const [showTargets, setShowTargets] = useState(false);
     const [drafts, setDrafts] = useState<Partial<Record<HouseholdScenarioId, HouseholdScenario>>>({});
     const [countEdits, setCountEdits] = useState<Partial<Record<HouseholdScenarioId, HouseholdRowEdits>>>({});
     const [access, setAccess] = useState({ selected, visible, canManage, baselineUnlocked: false, areasUnlocked: false });
@@ -92,6 +93,7 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
     const plan = draft ?? saved;
     const rows = applyHouseholdRowEdits(getHouseholdRows(plan), inlineEdits ?? emptyRowEdits);
     const totals = sumHouseholdRows(rows);
+    const generalTarget = generalHouseholdTarget(targets);
     const currentSnapshot = snapshotHouseholds(inputs);
     const current = summarize(currentSnapshot);
     const activePlan = plans[activeId];
@@ -102,6 +104,10 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
     const baselineMatches = match(plans.baseline);
     const savedMatches = match(saved);
     const planMatches = hasDraft ? householdRowsMatchTargets(rows, targets) : savedMatches;
+    const targetGaps = (["supply", "first", "second", "rental", "general"] as const).flatMap((field) => {
+        const difference = (field === "general" ? generalTarget : targets[field]) - totals[field];
+        return Number.isFinite(difference) && difference !== 0 ? [{ field, difference }] : [];
+    });
     const canApply = !drafts[selected] && !countEdits[selected] && !isSaving && savedMatches && (isBaseline || baselineMatches);
     const setPlanNotice = (text: string) => setNotice({ id: selected, text });
     const setDraft = (next?: HouseholdScenario) => {
@@ -160,9 +166,33 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
     return (
         <section id="household-allocation-settings" hidden={!visible} className="scroll-mt-16 rounded-xl border border-slate-200 bg-white p-4 text-slate-900 sm:p-5">
             <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-lg font-semibold">2단계 · 평형별 배정</h2>
+                <h2 className="text-lg font-semibold">평형별 배정</h2>
                 <p className="text-sm text-slate-600">계산 적용 중 <strong>{activePlan.name}</strong> · {number.format(current.total)}세대
                     {!activeMatchesTargets ? " · 기존 계산 유지 중" : !activeMatchesSaved && " · 저장본과 다름"}</p>
+            </div>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-slate-700 tabular-nums">
+                    <strong className="text-slate-900">사업 정원 {format(targets.supply)}세대</strong>
+                    <span>1차 {format(targets.first)}</span>
+                    <span>2차 {format(targets.second)}</span>
+                    <span>공공임대 {format(targets.rental)}</span>
+                </div>
+                <Dialog open={showTargets} onOpenChange={setShowTargets}>
+                    <DialogTrigger asChild>
+                        <Button type="button" variant="outline" size="sm" disabled={isSaving}>사업 정원 변경</Button>
+                    </DialogTrigger>
+                    {showTargets && (
+                        <HouseholdTargetsDialog targets={targets} canManage={canManage} isSaving={isSaving}
+                            error={error} onUnlock={onUnlock}
+                            onSave={(next) => onChange({ type: "targets", targets: next })}
+                            onReview={() => {
+                                setSelected("baseline");
+                                setAccess((previous) => ({ ...previous, baselineUnlocked: false, areasUnlocked: false }));
+                                setShowTargets(false);
+                            }}
+                        />
+                    )}
+                </Dialog>
             </div>
             {!canManage && (
                 <Dialog open={showAuthorization} onOpenChange={setShowAuthorization}>
@@ -180,7 +210,7 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
             {error && <p role="alert" className="mb-4 text-sm text-destructive">{error}</p>}
             <Tabs.Root value={selected} onValueChange={(value) => {
                 const id = ids.find((item) => item === value);
-                if (id) onSelect(id);
+                if (id) setSelected(id);
             }}>
                 <Tabs.List aria-label="세대 배분안" className="grid grid-cols-3 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
                     {ids.map((id) => (
@@ -200,9 +230,20 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
                         <span>1차 {format(totals.first)} / {format(targets.first)}</span>
                         <span>2차 {format(totals.second)} / {format(targets.second)}</span>
                         <span>공공임대 {format(totals.rental)} / {format(targets.rental)}</span>
-                        <span>일반분양 {format(totals.general)} / {format(generalHouseholdTarget(targets))}세대</span>
+                        <span>일반분양 {format(totals.general)} / {format(generalTarget)}세대</span>
                     </div>
-                    {!planMatches && <p className="text-sm text-amber-800">확정 정원에 맞춰 평형별 배정을 조정한 뒤 저장할 수 있습니다.</p>}
+                    {!planMatches && (
+                        <div className="space-y-1 text-sm text-amber-800" role="status">
+                            <p>{isBaseline ? "기준안의 평형별 배정을 사업 정원에 맞춰 주세요." : "사업 정원에 맞춰 평형별 배정을 조정한 뒤 저장할 수 있습니다."}</p>
+                            {isBaseline && targetGaps.length > 0 && (
+                                <ul className="list-disc pl-5">
+                                    {targetGaps.map(({ field, difference }) => (
+                                        <li key={field}>{householdLabels[field]} {format(Math.abs(difference))}세대 {difference > 0 ? "추가" : "감소"}</li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
+                    )}
                     {selected !== "baseline" && !baselineMatches && <p className="text-sm text-amber-800">먼저 기준안의 배정을 확정 정원에 맞춰 저장해 주세요.</p>}
                     <div className="flex flex-wrap items-center gap-2">
                         {isBaseline && locked && <span className="inline-flex items-center gap-1 text-sm text-slate-600"><Lock className="size-4" aria-hidden />기준안 잠김</span>}
@@ -311,7 +352,6 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
                             </tfoot>
                         </table>
                     </div>
-                    <p className="text-sm text-slate-600">사업 전체 정원은 상단의 사업 세대수 확정에서 변경합니다.</p>
                     {plan.usePresetPrices && <p className="text-sm text-slate-600">계산에 적용하면 제공 배분표의 평당가도 반영됩니다.</p>}
                     {canManage && (
                         <div className="flex flex-wrap items-center gap-2">

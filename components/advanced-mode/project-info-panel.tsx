@@ -148,7 +148,7 @@ export function ProjectInfoPanel({ projectTarget, onUpdate }: ProjectInfoPanelPr
                                 />
                                 <span className="w-10 shrink-0 text-sm font-medium">{item.unit}</span>
                             </div>
-                            {item.key === "totalHouseholds" && <p className="mt-1 text-xs">수입 관리의 세대수 조정에서 관리자 인증 후 변경할 수 있습니다.</p>}
+                            {item.key === "totalHouseholds" && <p className="mt-1 text-xs">수입 관리의 평형별 배정에서 사업 정원을 변경할 수 있습니다.</p>}
                         </div>
                     ))}
 

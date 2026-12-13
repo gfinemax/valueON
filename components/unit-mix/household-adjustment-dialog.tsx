@@ -32,8 +32,8 @@ export function HouseholdAdjustmentDialog({ plan, targets, initialEdits, canMana
             <div className={canManage ? "grid gap-4" : "hidden"}>
                 {canManage && (
                     <DialogHeader>
-                        <DialogTitle>2단계 · 평형별 배정 · {plan.name}</DialogTitle>
-                        <DialogDescription>1단계에서 확정한 정원에 맞춰 평형별 공급과 배정을 조정합니다.</DialogDescription>
+                        <DialogTitle>평형별 배정 · {plan.name}</DialogTitle>
+                        <DialogDescription>사업 정원에 맞춰 평형별 공급과 배정을 조정합니다.</DialogDescription>
                     </DialogHeader>
                 )}
                 <AllocationGrid plan={plan} targets={targets} initialEdits={initialEdits} canManage={canManage} onReview={onReview} />
