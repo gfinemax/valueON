@@ -20,13 +20,46 @@ function load(relative) {
 }
 const { defaultValues, householdPreset } = load('constants/defaultValues.ts');
 const { calculateAnalysisResult } = load('lib/analysis.ts');
-const { applyHouseholdPresetToInputs, updateHouseholdCountInInputs, updateHouseholdSupplyArea, getHouseholdScenarios, snapshotHouseholds, updateHouseholdScenario } = load('lib/household-allocation.ts');
+const { applyHouseholdPresetToInputs, updateHouseholdCountInInputs, updateHouseholdSupplyArea, getHouseholdScenarios, getMemberSwapOptions, snapshotHouseholds, swapMemberHouseholds, updateHouseholdScenario } = load('lib/household-allocation.ts');
 const { normalizeInputs } = load('hooks/useCalculator.ts');
 const inputs = structuredClone(defaultValues);
 const scenarios = getHouseholdScenarios(inputs);
 assert.equal(scenarios.activeId, 'baseline');
 assert.equal(scenarios.plans.baseline.locked, true);
 assert.equal(Object.keys(scenarios.plans).length, 3);
+const swapSource = scenarios.plans.alternative1;
+const moved = swapMemberHouseholds(swapSource, 'unit-59a', 'unit-59b', 2);
+const memberCounts = (plan, id) => {
+    const { first, second } = getMemberSwapOptions(plan).find(({ type }) => type.id === id);
+    return [first, second];
+};
+assert.deepEqual(memberCounts(swapSource, 'unit-59a'), [54, 34]);
+assert.deepEqual(memberCounts(moved, 'unit-59a'), [52, 36]);
+assert.deepEqual(memberCounts(moved, 'unit-59b'), [13, 5]);
+assert.equal(moved.unitTypes, swapSource.unitTypes);
+assert.deepEqual(moved.unitAllocations.filter((row) => row.tier === 'General'), swapSource.unitAllocations.filter((row) => row.tier === 'General'));
+assert.equal(swapMemberHouseholds(scenarios.plans.baseline, 'unit-59a', 'unit-59b', 2), scenarios.plans.baseline);
+assert.equal(swapMemberHouseholds(swapSource, 'unit-59a', 'unit-59b', 8), swapSource);
+assert.equal(swapMemberHouseholds(swapSource, 'unit-59a', 'unit-59b', 1.5), swapSource);
+assert.equal(swapMemberHouseholds(swapSource, 'unit-59a', 'unit-59a', 1), swapSource);
+assert.equal(swapMemberHouseholds(swapSource, 'unit-59a', 'rental-59c', 1), swapSource);
+const withMissingTier = {
+    ...swapSource,
+    unitAllocations: swapSource.unitAllocations.filter((row) => row.id !== 'alloc-59b-1st'),
+};
+assert.deepEqual(memberCounts(swapMemberHouseholds(withMissingTier, 'unit-59a', 'unit-59b', 2), 'unit-59b'), [2, 5]);
+const savedSwap = updateHouseholdScenario(inputs, { type: 'save', id: 'alternative1', plan: moved });
+assert.equal(savedSwap.unitAllocations, inputs.unitAllocations);
+const appliedSwap = updateHouseholdScenario(savedSwap, { type: 'apply', id: 'alternative1' });
+assert.equal(appliedSwap.projectTarget.totalHouseholds, 262);
+assert.deepEqual(
+    appliedSwap.unitTypes.map(({ id, totalUnits }) => [id, totalUnits]),
+    inputs.unitTypes.map(({ id, totalUnits }) => [id, totalUnits]),
+);
+assert.equal(appliedSwap.unitAllocations.reduce((sum, row) => sum + (row.tier === '1st' ? row.count : 0), 0), 150);
+assert.equal(appliedSwap.unitAllocations.reduce((sum, row) => sum + (row.tier === '2nd' ? row.count : 0), 0), 94);
+const reopenedSwap = normalizeInputs(JSON.parse(JSON.stringify(appliedSwap)));
+assert.deepEqual(memberCounts(reopenedSwap.householdScenarios.plans.alternative1, 'unit-59b'), [13, 5]);
 const customized = updateHouseholdSupplyArea(updateHouseholdCountInInputs(inputs, 'unit-49a', '1st', 21), 'unit-49a', 21);
 const draft = { ...scenarios.plans.alternative1, ...snapshotHouseholds(customized), name: '공급면적 조정안' };
 assert.equal(updateHouseholdScenario(inputs, { type: 'save', id: 'baseline', plan: draft }), inputs);

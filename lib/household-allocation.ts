@@ -1,4 +1,4 @@
-import { AnalysisInputs, HouseholdScenario, HouseholdScenarioAction, HouseholdScenarios, MemberTier, UnitType } from "@/types";
+import type { AnalysisInputs, HouseholdScenario, HouseholdScenarioAction, HouseholdScenarios, MemberTier, UnitAllocation, UnitType } from "@/types";
 import { defaultValues } from "@/constants/defaultValues";
 
 const isResidential = (type: UnitType) => type.category === "APARTMENT" || type.category === "RENTAL";
@@ -20,6 +20,47 @@ export function getHouseholdScenarios(inputs: AnalysisInputs): HouseholdScenario
             alternative2: { ...snapshot, name: "대안 2", locked: false },
         },
     };
+}
+
+export function getMemberSwapOptions(plan: HouseholdScenario) {
+    return plan.unitTypes.filter((type) => type.category === "APARTMENT").map((type) => {
+        const allocations = plan.unitAllocations.filter(({ unitTypeId }) => unitTypeId === type.id);
+        return {
+            type,
+            first: allocations.reduce((sum, row) => sum + (row.tier === "1st" ? row.count : 0), 0),
+            second: allocations.reduce((sum, row) => sum + (row.tier === "2nd" ? row.count : 0), 0),
+        };
+    });
+}
+
+export function swapMemberHouseholds(plan: HouseholdScenario, fromId: string, toId: string, count: number): HouseholdScenario {
+    if (plan.locked || fromId === toId || !Number.isSafeInteger(count) || count <= 0) return plan;
+    const options = getMemberSwapOptions(plan);
+    const from = options.find(({ type }) => type.id === fromId);
+    const to = options.find(({ type }) => type.id === toId);
+    if (!from || !to || count > Math.min(from.first, to.second)) return plan;
+
+    // Take the same number of homes out of each originating tier before adding them to the receiving tiers.
+    const reduce = (allocations: UnitAllocation[], unitTypeId: string, tier: MemberTier) => {
+        let remaining = count;
+        return allocations.map((row) => {
+            if (row.unitTypeId !== unitTypeId || row.tier !== tier || remaining === 0 || row.count <= 0) return row;
+            const deduction = Math.min(row.count, remaining);
+            remaining -= deduction;
+            return { ...row, count: row.count - deduction };
+        });
+    };
+    const increase = (allocations: UnitAllocation[], unitTypeId: string, tier: MemberTier) => {
+        const index = allocations.findIndex((row) => row.unitTypeId === unitTypeId && row.tier === tier);
+        return index === -1
+            ? [...allocations, createHouseholdAllocation(allocations, unitTypeId, tier, count)]
+            : allocations.map((row, i) => i === index ? { ...row, count: row.count + count } : row);
+    };
+    let allocations = reduce(plan.unitAllocations, fromId, "1st");
+    allocations = reduce(allocations, toId, "2nd");
+    allocations = increase(allocations, toId, "1st");
+    allocations = increase(allocations, fromId, "2nd");
+    return { ...plan, unitAllocations: allocations };
 }
 
 export function updateHouseholdScenario(inputs: AnalysisInputs, action: HouseholdScenarioAction): AnalysisInputs {
@@ -90,6 +131,16 @@ export function applyHouseholdPresetToInputs(inputs: AnalysisInputs): AnalysisIn
     };
 }
 
+function createHouseholdAllocation(allocations: UnitAllocation[], unitTypeId: string, tier: MemberTier, count: number): UnitAllocation {
+    const baseId = `alloc-${unitTypeId}-${tier}`;
+    let id = baseId;
+    for (let suffix = 2; allocations.some((row) => row.id === id); suffix++) id = `${baseId}-${suffix}`;
+    return {
+        id, unitTypeId, tier, count,
+        targetPricePerPyung: tier === "1st" ? 45000000 : tier === "2nd" ? 55000000 : 13000000,
+    };
+}
+
 // Explicit counts update totals without redistributing another tier.
 export function updateHouseholdCountInInputs(inputs: AnalysisInputs, unitTypeId: string, tier: MemberTier, value: number): AnalysisInputs {
     if (!inputs.unitTypes.some((type) => type.id === unitTypeId)) return inputs;
@@ -100,10 +151,7 @@ export function updateHouseholdCountInInputs(inputs: AnalysisInputs, unitTypeId:
             ? { ...allocation, count: allocation.id === firstAllocation?.id ? count : 0 }
             : allocation);
     if (!allocations.some((allocation) => allocation.unitTypeId === unitTypeId && allocation.tier === tier)) {
-        allocations = [...allocations, {
-            id: `alloc-${unitTypeId}-${tier}`, unitTypeId, tier, count,
-            targetPricePerPyung: tier === "1st" ? 45000000 : tier === "2nd" ? 55000000 : 13000000,
-        }];
+        allocations = [...allocations, createHouseholdAllocation(allocations, unitTypeId, tier, count)];
     }
     const unitTypes = inputs.unitTypes.map((type) => type.id === unitTypeId ? {
         ...type,

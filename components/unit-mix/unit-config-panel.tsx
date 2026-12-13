@@ -6,9 +6,10 @@ import { Tabs } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { HouseholdAdjustmentDialog } from "@/components/unit-mix/household-adjustment-dialog";
 import {
     applyHouseholdPresetToInputs, getHouseholdScenarios, snapshotHouseholds,
-    updateHouseholdCountInInputs, updateHouseholdSupplyArea,
+    updateHouseholdSupplyArea,
 } from "@/lib/household-allocation";
 import type { AnalysisInputs, HouseholdScenario, HouseholdScenarioAction, HouseholdScenarioId, MemberTier, UnitType } from "@/types";
 
@@ -51,14 +52,17 @@ function SupplyAreaInput({ type, onChange }: { type: UnitType; onChange: (area: 
     );
 }
 
-export function UnitConfigPanel({ inputs, onChange }: {
+export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentReview, onChange }: {
     inputs: AnalysisInputs;
+    visible: boolean;
+    adjustmentOpen: boolean;
+    onAdjustmentReview: () => void;
     onChange: (action: HouseholdScenarioAction) => void;
 }) {
     const { activeId, plans } = getHouseholdScenarios(inputs);
     const [selected, setSelected] = useState<HouseholdScenarioId>(activeId);
     const [drafts, setDrafts] = useState<Partial<Record<HouseholdScenarioId, HouseholdScenario>>>({});
-    const [copyFrom, setCopyFrom] = useState<HouseholdScenarioId>("baseline");
+    const [copyFrom, setCopyFrom] = useState<HouseholdScenarioId>(activeId === "baseline" ? "alternative1" : "baseline");
     const [confirmation, setConfirmation] = useState<"preset" | "apply" | null>(null);
     const [notice, setNotice] = useState("");
     const saved = plans[selected];
@@ -70,6 +74,11 @@ export function UnitConfigPanel({ inputs, onChange }: {
     const activePlan = plans[activeId];
     const activeMatchesSaved = allocationValues(currentSnapshot, activePlan.usePresetPrices)
         === allocationValues(activePlan, activePlan.usePresetPrices);
+    const selectPlan = (id: HouseholdScenarioId) => {
+        setSelected(id);
+        setCopyFrom(id === "baseline" ? "alternative1" : "baseline");
+        setNotice("");
+    };
     const setDraft = (next?: HouseholdScenario) => {
         setDrafts((previous) => ({ ...previous, [selected]: next }));
         setNotice("");
@@ -86,17 +95,6 @@ export function UnitConfigPanel({ inputs, onChange }: {
     const matchingRental = (type: UnitType) => rentals.find((rental) => rental.id === type.id.replace(/^unit-/, "rental-"));
     const extraRentals = rentals.filter((rental) => !apartments.some((type) => matchingRental(type)?.id === rental.id));
     const showGeneral = totals.general > 0;
-    const renderCount = (type: UnitType, tier: MemberTier, value: number, label: string) => {
-        const rental = type.category === "RENTAL";
-        const otherCount = rental ? count(type.id) - count(type.id, tier) : 0;
-        return saved.locked ? number.format(value) : (
-            <Input type="number" min={otherCount} step={1} aria-label={type.name + " " + label + " 세대수"}
-                className="mx-auto h-8 w-20 text-center tabular-nums" value={value}
-                onChange={(event) => changeTable((data) => updateHouseholdCountInInputs(
-                    data, type.id, tier, Number(event.target.value) - otherCount,
-                ))} />
-        );
-    };
     const renderArea = (type: UnitType) => saved.locked ? number.format(type.supplyArea) : (
         <SupplyAreaInput key={selected + type.id} type={type}
             onChange={(area) => changeTable((data) => updateHouseholdSupplyArea(data, type.id, area))} />
@@ -112,7 +110,20 @@ export function UnitConfigPanel({ inputs, onChange }: {
     };
 
     return (
-        <section className="rounded-xl border border-slate-200 bg-white p-4 text-slate-900 sm:p-5">
+        <section hidden={!visible} className="rounded-xl border border-slate-200 bg-white p-4 text-slate-900 sm:p-5">
+            {adjustmentOpen && (
+                <HouseholdAdjustmentDialog
+                    choices={ids.map((id) => ({ id, plan: drafts[id] ?? plans[id] }))}
+                    initialId={selected}
+                    onReview={(id, next) => {
+                        selectPlan(id);
+                        if (next && !plans[id].locked) {
+                            setDrafts((previous) => ({ ...previous, [id]: next }));
+                        }
+                        onAdjustmentReview();
+                    }}
+                />
+            )}
             <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold">세대 배분 설정</h2>
                 <p className="text-sm text-slate-600">계산 적용 중 <strong>{activePlan.name}</strong> · {number.format(current.total)}세대
@@ -120,10 +131,7 @@ export function UnitConfigPanel({ inputs, onChange }: {
             </div>
             <Tabs.Root value={selected} onValueChange={(value) => {
                 const id = ids.find((item) => item === value);
-                if (!id) return;
-                setSelected(id);
-                setCopyFrom(id === "baseline" ? "alternative1" : "baseline");
-                setNotice("");
+                if (id) selectPlan(id);
             }}>
                 <Tabs.List aria-label="세대 배분안" className="grid grid-cols-3 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
                     {ids.map((id) => (
@@ -192,10 +200,10 @@ export function UnitConfigPanel({ inputs, onChange }: {
                                         <tr key={type.id} className="border-b border-slate-200">
                                             <th scope="row" className={sticky}>{type.name}</th>
                                             <td className="p-2">{renderArea(type)}</td>
-                                            <td className="p-2">{renderCount(type, "1st", first, "1차 조합원")}</td>
-                                            <td className="p-2">{renderCount(type, "2nd", second, "2차 조합원")}</td>
-                                            <td className="p-2">{rental ? renderCount(rental, "General", rentalCount, "공공임대") : "—"}</td>
-                                            {showGeneral && <td className="p-2">{renderCount(type, "General", general, "일반분양")}</td>}
+                                            <td className="p-2">{number.format(first)}</td>
+                                            <td className="p-2">{number.format(second)}</td>
+                                            <td className="p-2">{rental ? number.format(rentalCount) : "—"}</td>
+                                            {showGeneral && <td className="p-2">{number.format(general)}</td>}
                                             <td className={calculated}>{number.format(first + second)}</td>
                                             <td className={calculated}>{number.format(first + second + general + rentalCount)}</td>
                                         </tr>
@@ -206,7 +214,7 @@ export function UnitConfigPanel({ inputs, onChange }: {
                                         <th scope="row" className={sticky}>{type.name}</th>
                                         <td className="p-2">{renderArea(type)}</td>
                                         <td>—</td><td>—</td>
-                                        <td className="p-2">{renderCount(type, "General", count(type.id), "공공임대")}</td>
+                                        <td className="p-2">{number.format(count(type.id))}</td>
                                         {showGeneral && <td>—</td>}
                                         <td className={calculated}>—</td>
                                         <td className={calculated}>{number.format(count(type.id))}</td>
@@ -227,6 +235,7 @@ export function UnitConfigPanel({ inputs, onChange }: {
                             </tfoot>
                         </table>
                     </div>
+                    <p className="text-sm text-slate-600">조합원 배정은 상단의 세대수 조정 메뉴에서 변경할 수 있습니다.</p>
                     {plan.usePresetPrices && <p className="text-sm text-slate-600">계산에 적용하면 제공 배분표의 평당가도 반영됩니다.</p>}
                     <div className="flex flex-wrap items-center gap-2">
                         {draft && <Button type="button" variant="ghost" size="sm" onClick={() => setDraft()}>변경 취소</Button>}

@@ -10,11 +10,14 @@ import { IncomeCategorySection } from "@/components/unit-mix/income-category-sec
 import { SearchHeader } from "@/components/search-header";
 import { ManagementHeaderActions } from "@/components/management-header-actions";
 import { useSettings } from "@/components/settings-context";
-import { Settings } from "lucide-react";
+import { ArrowRightLeft, Settings } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 
 export default function IncomePage() {
     const [searchQuery, setSearchQuery] = useState("");
     const [showConfig, setShowConfig] = useState(false);
+    const [showAdjustment, setShowAdjustment] = useState(false);
     const { isEditMode, setIsEditMode } = useSettings();
 
     const {
@@ -36,72 +39,91 @@ export default function IncomePage() {
     const searchResults = groupedSearch(searchQuery);
 
     return (
-        <main className="min-h-screen bg-background pt-14">
-            {/* Header with Search and Settings */}
-            <SearchHeader
-                title="수입 관리"
-                searchResults={searchResults}
-                onSearch={setSearchQuery}
-                actions={
-                    <ManagementHeaderActions
-                        isEditMode={isEditMode}
-                        onEditModeChange={setIsEditMode}
-                        addLabel="세대 설정"
-                        onAdd={() => setShowConfig((value) => !value)}
-                        addTitle={showConfig ? "세대 배분 설정 닫기" : "세대 배분 설정 열기"}
-                        addDisabledTitle="편집 모드에서 세대 설정을 변경할 수 있습니다"
-                        addIcon={<Settings className="h-4 w-4" />}
-                    />
-                }
-            />
-
-            <div className="p-4 space-y-4 max-w-7xl mx-auto">
-                {/* Collapsible Configuration Panel */}
-                {isEditMode && showConfig && !isLoaded && (
-                    <p role="status" className="rounded-xl border p-4 text-sm text-muted-foreground">
-                        세대 배분안을 불러오는 중입니다.
-                    </p>
-                )}
-                {isLoaded && (
-                    <div hidden={!isEditMode || !showConfig}>
-                        <UnitConfigPanel inputs={inputs} onChange={changeHouseholdScenario} />
-                    </div>
-                )}
-
-                <DeficitAllocationPanel
-                    result={result}
-                    isEditMode={isEditMode}
-                    onEnabledChange={setDeficitAllocationEnabled}
-                />
-
-                {/* Income category cards and detail editor */}
-                <IncomeCategorySection
-                    unitTypes={inputs.unitTypes}
-                    allocations={inputs.unitAllocations}
-                    onUpdateAllocation={updateUnitAllocation}
-                    onAddAllocation={addUnitAllocation}
-                    onDeleteAllocation={deleteUnitAllocation}
-                    incomeCategoryMetadata={inputs.incomeCategoryMetadata}
-                    onUpdateCategoryTitle={updateIncomeCategoryTitle}
-                    onUpdateCategoryNote={updateIncomeCategoryNote}
-                    onUpdateUnitTypeName={updateUnitTypeName}
-                    unitPricing={result.unitPricing}
-                    isEditMode={isEditMode}
-                    deficitAllocation={result.deficitAllocation && {
-                        enabled: result.deficitAllocation.enabled,
-                        onEnabledChange: setDeficitAllocationEnabled,
-                    }}
-                    onAddMiscIncomeItem={addMiscIncomeItem}
-                    summaryContent={
-                        <UnitMixStats
-                            unitTypes={inputs.unitTypes}
-                            allocations={inputs.unitAllocations}
-                            unitPricing={result.unitPricing}
+        <Dialog open={showAdjustment} onOpenChange={setShowAdjustment}>
+            <main className="min-h-screen bg-background pt-14">
+                {/* Header with Search and Settings */}
+                <SearchHeader
+                    title="수입 관리"
+                    searchResults={searchResults}
+                    onSearch={setSearchQuery}
+                    actions={
+                        <ManagementHeaderActions
+                            isEditMode={isEditMode}
+                            onEditModeChange={setIsEditMode}
+                            addLabel="세대 설정"
+                            onAdd={() => setShowConfig((value) => !value)}
+                            addTitle={showConfig ? "세대 배분 설정 닫기" : "세대 배분 설정 열기"}
+                            addDisabledTitle="편집 모드에서 세대 설정을 변경할 수 있습니다"
+                            addIcon={<Settings className="h-4 w-4" />}
+                            secondaryActions={
+                                <DialogTrigger asChild>
+                                    <Button type="button" variant="outline" className="rounded-full px-2.5 text-xs font-bold"
+                                        disabled={!isEditMode || !isLoaded} aria-label="세대수 조정"
+                                        title={isEditMode ? "세대수 조정" : "편집 모드에서 세대수를 조정할 수 있습니다"}>
+                                        <ArrowRightLeft aria-hidden />
+                                        <span>세대수 조정</span>
+                                    </Button>
+                                </DialogTrigger>
+                            }
                         />
                     }
                 />
-            </div>
-        </main>
+
+                <div className="p-4 space-y-4 max-w-7xl mx-auto">
+                    {/* Collapsible Configuration Panel */}
+                    {isEditMode && showConfig && !isLoaded && (
+                        <p role="status" className="rounded-xl border p-4 text-sm text-muted-foreground">
+                            세대 배분안을 불러오는 중입니다.
+                        </p>
+                    )}
+                    {isLoaded && (
+                        <UnitConfigPanel
+                            inputs={inputs}
+                            visible={isEditMode && showConfig}
+                            adjustmentOpen={showAdjustment}
+                            onAdjustmentReview={() => {
+                                setShowConfig(true);
+                                setShowAdjustment(false);
+                            }}
+                            onChange={changeHouseholdScenario}
+                        />
+                    )}
+
+                    <DeficitAllocationPanel
+                        result={result}
+                        isEditMode={isEditMode}
+                        onEnabledChange={setDeficitAllocationEnabled}
+                    />
+
+                    {/* Income category cards and detail editor */}
+                    <IncomeCategorySection
+                        unitTypes={inputs.unitTypes}
+                        allocations={inputs.unitAllocations}
+                        onUpdateAllocation={updateUnitAllocation}
+                        onAddAllocation={addUnitAllocation}
+                        onDeleteAllocation={deleteUnitAllocation}
+                        incomeCategoryMetadata={inputs.incomeCategoryMetadata}
+                        onUpdateCategoryTitle={updateIncomeCategoryTitle}
+                        onUpdateCategoryNote={updateIncomeCategoryNote}
+                        onUpdateUnitTypeName={updateUnitTypeName}
+                        unitPricing={result.unitPricing}
+                        isEditMode={isEditMode}
+                        deficitAllocation={result.deficitAllocation && {
+                            enabled: result.deficitAllocation.enabled,
+                            onEnabledChange: setDeficitAllocationEnabled,
+                        }}
+                        onAddMiscIncomeItem={addMiscIncomeItem}
+                        summaryContent={
+                            <UnitMixStats
+                                unitTypes={inputs.unitTypes}
+                                allocations={inputs.unitAllocations}
+                                unitPricing={result.unitPricing}
+                            />
+                        }
+                    />
+                </div>
+            </main>
+        </Dialog>
     );
 }
 

@@ -608,6 +608,7 @@ function IncomeDetailRow({
     onDeleteAllocation?: (id: string) => void;
 }) {
     const isMiscIncome = row.unitType.category === 'MISC';
+    const isMemberAllocation = (row.unitType.category ?? "APARTMENT") === "APARTMENT" && row.allocation.tier !== "General";
     const priceInputId = useId();
 
     return (
@@ -636,7 +637,7 @@ function IncomeDetailRow({
                 <div className="text-right flex flex-col items-end gap-1">
                     <div className="text-xs text-slate-500">{isMiscIncome ? '항목 합계' : '평형 합계'}</div>
                     <div className="text-base font-extrabold text-slate-950">{formatKrwEok(row.revenue)}</div>
-                    {isEditMode && (
+                    {isEditMode && (!isMemberAllocation || row.allocation.count === 0) && (
                         <Button
                             variant="ghost"
                             size="icon-xs"
@@ -652,7 +653,7 @@ function IncomeDetailRow({
             <div className="mt-3 grid grid-cols-2 gap-3">
                 <div>
                     <label className="mb-1 block text-xs text-slate-500">{isMiscIncome ? '수량' : '세대수'}</label>
-                    {isEditMode ? (
+                    {isEditMode && !isMemberAllocation ? (
                         <div className="flex items-center gap-1">
                             <Input
                                 type="number"
@@ -663,7 +664,10 @@ function IncomeDetailRow({
                             <span className="text-xs text-slate-400">{isMiscIncome ? '건' : '세대'}</span>
                         </div>
                     ) : (
-                        <div className="text-sm font-semibold text-slate-700">{row.allocation.count}{isMiscIncome ? '건' : '세대'}</div>
+                        <>
+                            <div className="text-sm font-semibold text-slate-700">{row.allocation.count}{isMiscIncome ? '건' : '세대'}</div>
+                            {isEditMode && isMemberAllocation && <p className="mt-1 text-xs text-slate-500">상단 세대수 조정에서 변경</p>}
+                        </>
                     )}
                 </div>
 
@@ -683,7 +687,7 @@ function IncomeDetailRow({
                 </div>
             </div>
 
-            {(row.unitType.category ?? "APARTMENT") === "APARTMENT" && (row.allocation.tier === "1st" || row.allocation.tier === "2nd") && (
+            {isMemberAllocation && (
                 <dl className="mt-3 space-y-1 rounded-md bg-slate-50 p-3 text-xs">
                     {deficitAllocationEnabled && (
                         <>
