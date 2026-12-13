@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { calculateAnalysisResult } from "@/lib/analysis";
@@ -31,7 +31,6 @@ type Props = {
     result: AnalysisResult;
     isEditMode: boolean;
     unlocked: boolean;
-    lockControl: ReactNode;
     onSave: (plan: ContributionPlan, slot?: "one" | "two", reprice?: boolean) => boolean;
 };
 
@@ -59,7 +58,7 @@ function groupComparisons(rows: NonNullable<AnalysisResult["deficitAllocation"]>
     return Array.from(groups.values());
 }
 
-export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, lockControl, onSave }: Props) {
+export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, onSave }: Props) {
     const [slot, setSlot] = useState<Slot>("current");
     const [drafts, setDrafts] = useState<Partial<Record<Slot, ContributionPlan>>>({});
     const [message, setMessage] = useState("");
@@ -110,7 +109,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, l
     }
     return <section className={s.panel} aria-label="조합원 분담금">
         <div className={s.row}>
-            {lockControl}
+            <h2 className="text-slate-900">분담금 비교</h2>
             <div className={s.tabs}>{(Object.keys(slots) as Slot[]).map(id =>
                 <button key={id} type="button" aria-pressed={slot === id}
                     onClick={() => { setSlot(id); setMessage(""); }}>
@@ -166,7 +165,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, l
                     </select></label>
                 </fieldset>
                 {isEditMode && !unlocked && <p>현재안 변경과 대안 적용에는 평형별 배정 관리자 PIN이 필요합니다. 대안 작성과 저장은 잠금 상태에서도 가능합니다.</p>}
-                {!isEditMode && <p>편집 모드에서 변경할 수 있습니다.</p>}
+                {!isEditMode && <p>현재안은 상단에서 잠금을 해제하고, 대안은 편집 모드에서 변경할 수 있습니다.</p>}
                 {canEdit && <p>{!valid ? "평당가는 0보다 크게, 나머지는 0 이상으로 입력하세요. 현재안 결과를 표시합니다." :
                     preview ? "적용 전에는 기존 수입이 유지됩니다. " + (reprice ? "적용 시 1차 개별 단가를 가중치 기준으로 교체합니다." : "개별 단가는 유지됩니다.") : "값을 바꾸면 결과를 먼저 확인할 수 있습니다."}</p>}
                 {slot !== "current" && !saved && <p>저장 전인 대안입니다. 현재안의 설정을 기준으로 시작합니다.</p>}

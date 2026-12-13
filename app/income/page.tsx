@@ -12,11 +12,12 @@ import { IncomeCategorySection } from "@/components/unit-mix/income-category-sec
 import { SearchHeader } from "@/components/search-header";
 import { ManagementHeaderActions } from "@/components/management-header-actions";
 import { useSettings } from "@/components/settings-context";
-import { ChevronDown, Settings } from "lucide-react";
+import { ChevronDown, LockKeyhole, LockKeyholeOpen, Settings } from "lucide-react";
 
 export default function IncomePage() {
     const [searchQuery, setSearchQuery] = useState("");
     const [showConfig, setShowConfig] = useState(false);
+    const [expanded, setExpanded] = useState(true);
     const { isEditMode, setIsEditMode } = useSettings();
 
     const {
@@ -83,27 +84,45 @@ export default function IncomePage() {
                     />
                 )}
 
-                {isLoaded && result.deficitAllocation && (
-                    <details open className="group scroll-mt-16 rounded-xl border bg-white p-3 shadow-sm sm:p-4" id="contributions" onToggle={event => { if (!event.currentTarget.open) lockCurrentPlan(); }}>
-                        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
-                            <span className="flex items-center gap-2 font-bold text-slate-900 sm:text-lg">
-                                조합원 분담금
-                                <span className="rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-600">{currentPlanUnlocked ? "현재안 잠금 해제됨" : "현재안 잠김"}</span>
+                <section id="contributions" className="scroll-mt-16 rounded-xl border bg-white p-3 shadow-sm sm:p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <button type="button" aria-expanded={expanded} aria-controls="contribution-content"
+                            onClick={() => {
+                                if (expanded) lockCurrentPlan();
+                                setExpanded(!expanded);
+                            }}
+                            className="flex items-center gap-2 font-bold text-slate-900 sm:text-lg">
+                            조합원 분담금
+                            <ChevronDown className={expanded ? "rotate-180" : ""} size={19} />
+                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span role="status" className="flex items-center gap-1 text-xs font-semibold text-slate-700">
+                                {currentPlanUnlocked ? <LockKeyholeOpen size={15} /> : <LockKeyhole size={15} />}
+                                {currentPlanUnlocked ? "현재안 잠금 해제됨" : "현재안 잠김"}
                             </span>
-                            <ChevronDown className="transition-transform group-open:rotate-180" size={20} />
-                            <span className="flex w-full flex-wrap gap-x-4 text-sm text-slate-600 group-open:hidden">
-                                <span>추가분담금 <b>{formatKrwEok(result.deficitAllocation.allocatedTotal, 2)}</b></span>
-                                <span>잔여 부족금 <b className="text-amber-800">{formatKrwEok(result.deficitAllocation.remainingDeficit, 2)}</b></span>
-                            </span>
-                        </summary>
-                        <div className="mt-4">
-                            <DeficitAllocationPanel key={String(isEditMode)} inputs={inputs} result={result}
-                                isEditMode={isEditMode} unlocked={currentPlanUnlocked} onSave={saveContributionPlan}
-                                lockControl={<CurrentPlanLock isEditMode={isEditMode} unlocked={currentPlanUnlocked}
-                                    onLock={lockCurrentPlan} onUnlock={unlockCurrentPlan} />} />
+                            <CurrentPlanLock ready={isLoaded} unlocked={currentPlanUnlocked}
+                                onLock={lockCurrentPlan} onUnlock={async pin => {
+                                    const error = await unlockCurrentPlan(pin);
+                                    if (!error) {
+                                        setExpanded(true);
+                                        setIsEditMode(true);
+                                    }
+                                    return error;
+                                }} />
                         </div>
-                    </details>
-                )}
+                    </div>
+                    {!expanded && isLoaded && result.deficitAllocation && (
+                        <div className="mt-2 flex flex-wrap gap-x-4 text-sm text-slate-600">
+                            <span>추가분담금 <b>{formatKrwEok(result.deficitAllocation.allocatedTotal, 2)}</b></span>
+                            <span>잔여 부족금 <b className="text-amber-800">{formatKrwEok(result.deficitAllocation.remainingDeficit, 2)}</b></span>
+                        </div>
+                    )}
+                    <div id="contribution-content" hidden={!expanded} className="mt-4">
+                        {isLoaded ? <DeficitAllocationPanel key={String(isEditMode)} inputs={inputs} result={result}
+                            isEditMode={isEditMode} unlocked={currentPlanUnlocked} onSave={saveContributionPlan} />
+                            : <p role="status" className="text-sm text-slate-600">분담금 정보를 불러오는 중입니다.</p>}
+                    </div>
+                </section>
 
                 {/* Income category cards and detail editor */}
                 <IncomeCategorySection
@@ -122,6 +141,7 @@ export default function IncomePage() {
                         enabled: result.deficitAllocation.enabled,
                         scope: result.deficitAllocation.scope,
                         unlocked: currentPlanUnlocked,
+                        onExpand: () => setExpanded(true),
                     }}
                     onAddMiscIncomeItem={addMiscIncomeItem}
                     summaryContent={
