@@ -205,7 +205,12 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   const memberArea = eligible.reduce((sum, m) => sum + m.area, 0);
   const memberCount = eligible.reduce((sum, m) => sum + m.count, 0);
   const gap = inputs.minimumMemberGap ?? 400_000_000;
+  const is34 = (type: typeof inputs.unitTypes[number]) =>
+    type.supplyArea === 34 || type.exclusiveAreaM2 === 84 || type.name.includes("84");
   const pairs = firstMembers.map(first => {
+    if (scope === "fixedSecond" && is34(first.type)) {
+      first.cap = Math.max(0, 1_300_000_000 - first.price.totalPrice);
+    }
     const matching = seconds.filter(m => m.type.id === first.type.id);
     for (const second of matching) {
       const room = second.price.totalPrice - first.price.totalPrice - gap;
@@ -241,7 +246,14 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
       weightLeft -= weight * member.count;
     }
   }
-  if (scope === "all" || scope === "second") distribute(eligible, inputs.deficitBasis, false);
+  if (scope === "fixedSecond") {
+    // Reserve only the saved second-tier budget. Never charge more than the deficit.
+    const reserved = Math.min(budget, Math.max(0, inputs.fixedSecondTotal ?? 0));
+    remaining = reserved;
+    distribute(seconds, inputs.residualDeficitBasis, false);
+    remaining += budget - reserved;
+    distribute(firstMembers, inputs.deficitBasis, true);
+  } else if (scope === "all" || scope === "second") distribute(eligible, inputs.deficitBasis, false);
   else distribute(firstMembers, inputs.deficitBasis, true);
   const afterFirst = remaining;
   if (scope === "firstThenSecond" || scope === "firstThenAll") {
@@ -265,7 +277,7 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
     return {
       count: member.count,
       name: member.type.name,
-      is84: member.type.exclusiveAreaM2 === 84 || member.type.name.includes("84"),
+      is84: is34(member.type),
       area: member.type.supplyArea,
       base: member.price.baseTotalPrice!,
       extra: member.extra,

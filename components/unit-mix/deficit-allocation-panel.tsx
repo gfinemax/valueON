@@ -84,6 +84,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
     const saved = slot === "current" ? current : inputs.contributionAlternatives?.[slot];
     const draft = canEdit ? drafts[slot] : undefined;
     const plan = draft ?? saved ?? current;
+    const fixedSecond = plan.scope === "fixedSecond";
     const staged = plan.scope === "firstThenSecond" || plan.scope === "firstThenAll";
     const basisOptions = <><option value="area">공급면적 비례</option><option value="equal">세대별 균등</option><option value="price">기준 분담금 비례</option></>;
     const dirty = !!draft;
@@ -91,7 +92,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
     const changes = changedRates(inputs, plan);
     const reprice = changes.first || changes.second;
     const changedTier = changes.first && changes.second ? "1·2차" : changes.second ? "2차" : "1차";
-    const valid = plan.rate > 0 && plan.secondRate > 0 &&
+    const valid = (!fixedSecond || (Number.isSafeInteger(plan.fixedSecondTotal) && (plan.fixedSecondTotal ?? -1) >= 0)) && plan.rate > 0 && plan.secondRate > 0 &&
         [plan.rate, plan.secondRate, plan.gap, plan.premium18, plan.premium25].every(n => Number.isFinite(n) && n >= 0) &&
         Number.isSafeInteger(Math.round(plan.gap)) &&
         Math.max(plan.rate, plan.secondRate) * (1 + Math.max(plan.premium18, plan.premium25) / 100) < Number.MAX_SAFE_INTEGER / 10000;
@@ -106,7 +107,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
     const secondRows = groupComparisons(a.secondComparisons);
     const chartRows = a.scope === "second" ? secondRows : rows;
     const max = Math.max(1, ...chartRows.map(row => row.final));
-    const secondExtra = a.allocatedTotal - a.comparisons.reduce((sum, row) => sum + row.extra * row.count, 0);
+    const secondExtra = a.secondComparisons.reduce((sum, row) => sum + row.extra * row.count, 0);
     const violations = rows.filter(row => row.difference !== null && Math.round(row.difference) < gap);
     const update = (patch: Partial<ContributionPlan>) => {
         if (!canEdit) return;
@@ -186,10 +187,27 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                     <DeficitAllocationSwitch enabled={plan.enabled} isEditMode={canEdit} onEnabledChange={enabled => update({ enabled })} />
                     <NumberField label="최소 차액" value={plan.gap / 1e8} unit="억원" step={0.1}
                         change={v => update({ gap: Math.round(v * 1e8) })} />
-                    <label className={s.scope}>추가분담금 배분대상<select value={plan.scope} onChange={e => update({ scope: e.target.value as ContributionPlan["scope"] })}>
+                    <label className={s.scope}>추가분담금 배분대상<select value={plan.scope} onChange={e => {
+                        const scope = e.target.value as ContributionPlan["scope"];
+                        if (scope === "fixedSecond") {
+                            update({ scope, fixedSecondTotal: Math.round(secondExtra),
+                                residualBasis: staged ? plan.residualBasis ?? "area" : plan.basis });
+                        } else update({ scope });
+                    }}>
                         {Object.entries(scopeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                     </select></label>
-                    <label>{staged ? "1차 배분 방식" : "배분 방식"}<select value={plan.basis} onChange={e => update({ basis: e.target.value as ContributionPlan["basis"] })}>
+                    {fixedSecond && <>
+                        <NumberField label="2차 고정 총액" unit="억원" step={0.01}
+                            value={(plan.fixedSecondTotal ?? 0) / 1e8}
+                            change={v => update({ fixedSecondTotal: Math.round(v * 1e8) })} />
+                        <p>선택 당시 2차 추가분담금 총액을 유지하고 나머지를 1차에 배분합니다. 부족금이 고정액보다 작으면 2차도 부족금까지만 반영합니다.</p>
+                        {plan.fixedSecondTotal === 0 && <p>현재 2차 추가분담금은 0원입니다. 잔여 부족금을 2차가 부담할 경우 위 고정 총액에 입력하세요.</p>}
+                        <p>1차 34평 최종 상한은 13억원입니다. 최소 차액에 따라 더 낮아질 수 있습니다.</p>
+                        <label>2차 배분 방식<select value={plan.residualBasis ?? "area"} onChange={e => update({ residualBasis: e.target.value as ContributionPlan["basis"] })}>
+                            {basisOptions}
+                        </select></label>
+                    </>}
+                    <label>{staged || fixedSecond ? "1차 배분 방식" : "배분 방식"}<select value={plan.basis} onChange={e => update({ basis: e.target.value as ContributionPlan["basis"] })}>
                         {basisOptions}
                     </select></label>
                     {plan.scope === "second" && <p>1차는 기준 분담금을 유지하고, 부족금 전액을 2차 조합원에게만 배분합니다.</p>}
@@ -216,13 +234,15 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                 <article>
                     <div className={s.row}><h3>1차조합원</h3><small>세대당 · 단위 만원</small></div>
                     <PriceTable rows={rows} gap={gap} />
+                    {a.scope === "fixedSecond" && a.comparisons.some(r => r.is84 && r.base > 1_300_000_000) &&
+                        <p className={s.error}>34평 기준 분담금이 이미 13억원을 초과해 추가분담금만으로 상한을 맞출 수 없습니다.</p>}
                     {!!violations.length && <p className={s.error}>{violations.map(row => row.name).join(", ")}의 차액이 {formatKrwEok(gap, 4)} 미만입니다. 기본 단가를 확인하세요.</p>}
                     {staged && valid && a.enabled && <p>1차 우선 배분 {formatKrwEok(a.allocatedTotal - a.residualAllocated, 2)} · 잔여액 배분({a.scope === "firstThenSecond" ? "2차" : "전체"}) {formatKrwEok(a.residualAllocated, 2)}</p>}
-                    {a.scope !== "first" && a.enabled && <p>1차 추가분담금 {formatKrwEok(a.allocatedTotal - secondExtra, 2)} · 2차 추가분담금 {formatKrwEok(Math.max(0, secondExtra), 2)}</p>}
+                    {a.scope !== "first" && a.enabled && <p>1차 추가분담금 {formatKrwEok(Math.max(0, a.allocatedTotal - secondExtra), 2)} · 2차 추가분담금 {formatKrwEok(Math.max(0, secondExtra), 2)}</p>}
                     <div className={a.remainingDeficit > 0 ? s.warning : s.ok}>
                         {!a.enabled ? "자동 배분이 꺼져 있어 기본 수입만 반영합니다." :
                             !a.memberCount ? "배분 대상 세대수와 공급면적을 확인하세요." :
-                            a.remainingDeficit > 0 ? "배분 후 " + formatKoreanCurrency(Math.round(a.remainingDeficit)) + "원이 부족합니다. 최소 차액과 배분 대상을 확인하세요." :
+                            a.remainingDeficit > 0 ? "배분 후 " + formatKoreanCurrency(Math.round(a.remainingDeficit)) + "원이 부족합니다." + (a.scope === "fixedSecond" ? " 1차 상한과 2차 고정 총액을 확인하세요." : " 최소 차액과 배분 대상을 확인하세요.") :
                             a.deficit === 0 ? "기본 수입으로 총사업비를 충당합니다." : [...a.comparisons, ...a.secondComparisons].reduce((n, r) => n + (r.extra > 0 ? r.count : 0), 0) + "세대에 배분해 총사업비를 충당합니다."}
                     </div>
                 </article>

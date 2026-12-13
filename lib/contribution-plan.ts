@@ -5,6 +5,7 @@ export const scopeLabels: Record<ContributionPlan["scope"], string> = {
   first: "1차 조합원만",
   second: "2차 조합원만",
   all: "전체 조합원",
+  fixedSecond: "2차 유지 → 1차 조정",
   firstThenSecond: "1차 우선 → 2차 조합원",
   firstThenAll: "1차 우선 → 전체 조합원",
 };
@@ -18,6 +19,7 @@ export function currentContributionPlan(inputs: AnalysisInputs): ContributionPla
     premium25: MEMBER_PREMIUM[25],
     ...inputs.contributionRates,
     gap: inputs.minimumMemberGap ?? 400_000_000,
+    fixedSecondTotal: inputs.fixedSecondTotal,
     scope: inputs.deficitScope ?? "first",
     residualBasis: inputs.residualDeficitBasis ?? "area",
     basis: inputs.deficitBasis ?? "area",
@@ -49,6 +51,7 @@ export function applyContributionPlan(inputs: AnalysisInputs, plan: Contribution
   return {
     ...inputs,
     contributionRates: { rate, secondRate, sharePremiums, premium18, premium25 },
+    fixedSecondTotal: plan.fixedSecondTotal,
     deficitScope: scope,
     deficitBasis: basis,
     residualDeficitBasis: plan.residualBasis ?? "area",

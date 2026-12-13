@@ -562,3 +562,30 @@ console.log('PASS: household migration, prices, 20.16-billion-won deficit alloca
     assert.equal(find(returned,'c4').length,1);
     console.log('PASS: category move, nesting, cycle and lock protection, restoration, unchanged total');
 }
+
+{
+    const fixedSecondTotal = 8461000000;
+    const plan = {...currentContributionPlan(weightedCost), scope:'fixedSecond', fixedSecondTotal, basis:'area', residualBasis:'equal'};
+    const saved = applyContributionPlan(weightedCost, plan, false);
+    const restored = normalizePersistedData({version:16,inputs:JSON.parse(JSON.stringify(saved))});
+    assert.deepEqual(currentContributionPlan(restored),plan);
+    function run(deficit, data=restored) {
+        const base = calculateAnalysisResult({...data,allocateDeficitToMembers:false}).totalRevenue;
+        const result = calculateAnalysisResult({...data,advancedCategories:[{id:'cost',title:'cost',items:[{id:'expense',amount:base+deficit}]}]});
+        const a = result.deficitAllocation;
+        const sum = rows=>rows.reduce((acc,r)=>acc+r.count*r.extra,0);
+        assert.equal(Math.round(sum(a.secondComparisons)), Math.min(deficit,fixedSecondTotal));
+        assert.equal(Math.round(sum(a.comparisons)+sum(a.secondComparisons)+a.remainingDeficit),deficit);
+        assert.ok(a.comparisons.every(r=>Math.round(r.difference)>=plan.gap));
+        return {price:Math.round(a.comparisons.find(r=>r.is84).final), remaining:Math.round(a.remainingDeficit)};
+    }
+    assert.deepEqual(run(35164400000),{price:1300000000,remaining:0});
+    assert.deepEqual(run(31020400000),{price:1226000000,remaining:0});
+    assert.deepEqual(run(36164400000),{price:1300000000,remaining:1000000000});
+    assert.deepEqual(run(5000000000),{price:1020000000,remaining:0});
+    assert.deepEqual(run(0),{price:1020000000,remaining:0});
+    const high = structuredClone(restored);
+    for (const allocation of high.unitAllocations.filter(a=>a.tier==='2nd')) allocation.targetPricePerPyung=65000000;
+    assert.equal(run(90000000000,high).price,1300000000);
+    console.log('PASS: fixed second-tier total, falling deficit, 34-pyeong ceiling, shortfall and persistence');
+}
