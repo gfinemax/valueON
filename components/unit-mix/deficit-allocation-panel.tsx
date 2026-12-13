@@ -203,7 +203,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
             </details>
             <div className={s.results}>
                 <article>
-                    <div className={s.row}><h3>평형별 1차 분담금</h3><small>세대당 · 단위 만원</small></div>
+                    <div className={s.row}><h3>1차조합원</h3><small>세대당 · 단위 만원</small></div>
                     <PriceTable rows={rows} gap={gap} />
                     {!!violations.length && <p className={s.error}>{violations.map(row => row.name).join(", ")}의 차액이 {formatKrwEok(gap, 4)} 미만입니다. 기본 단가를 확인하세요.</p>}
                     {a.scope === "all" && a.enabled && <p>1차 추가분담금 {formatKrwEok(a.allocatedTotal - secondExtra, 2)} · 2차 추가분담금 {formatKrwEok(Math.max(0, secondExtra), 2)}</p>}
@@ -215,7 +215,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                     </div>
                 </article>
                 <article>
-                    <div className={s.row}><h3>평형별 2차 분담금</h3><small>세대당 · 단위 만원</small></div>
+                    <div className={s.row}><h3>2차조합원</h3><small>세대당 · 단위 만원</small></div>
                     <PriceTable rows={groupComparisons(a.secondComparisons)} gap={gap} />
                 </article>
                 <article>

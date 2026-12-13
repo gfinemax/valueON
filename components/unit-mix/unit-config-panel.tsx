@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useState } from "react";
+import { currentContributionPlan } from "@/lib/contribution-plan";
 import { Lock, LockOpen } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { Button } from "@/components/ui/button";
@@ -67,6 +68,7 @@ export function UnitConfigPanel({ inputs, visible, canManage, isSaving, error, o
     onUnlock: (pin: string) => Promise<string | null>;
     onChange: (action: HouseholdScenarioAction) => Promise<boolean>;
 }) {
+    const pricing = currentContributionPlan(inputs);
     const scenarios = getHouseholdScenarios(inputs);
     const { activeId, plans } = scenarios;
     const targets = getHouseholdTargets(scenarios);
@@ -401,7 +403,7 @@ export function UnitConfigPanel({ inputs, visible, canManage, isSaving, error, o
                                     </dl>
                                 )}
                                 {(confirmation === "preset" || (confirmation === "apply" && saved.usePresetPrices)) && (
-                                    <p>1차 4,500만원/평 · 2차 5,500만원/평 · 공공임대 건축비 1,300만원/평 (토지비 제외)</p>
+                                    <p>기준 평당가 1차 {number.format(pricing.rate / 10000)}만원 · 2차 {number.format(pricing.secondRate / 10000)}만원 · 공공임대 건축비 1,300만원/평 (토지비 제외)</p>
                                 )}
                             </div>
                         </DialogDescription>

@@ -3,7 +3,7 @@ import { AnalysisInputs, CostCategory, CostItem, FundingCategory, FundingPlanIte
 import { applyHouseholdPresetToInputs, snapshotHouseholds, updateHouseholdScenario } from "@/lib/household-allocation";
 import { applyContributionPlan, currentContributionPlan, planMemberRate } from "@/lib/contribution-plan";
 import type { ContributionPlan } from "@/types";
-import { defaultValues } from "@/constants/defaultValues";
+import { defaultValues, SECOND_MEMBER_PRICE_PER_PYUNG } from "@/constants/defaultValues";
 import { calculateAnalysisResult } from "@/lib/analysis";
 import { recommendCalculationBasis } from "@/utils/calculation-basis";
 import { getSupabaseConfig, getSupabaseHeaders, householdAdminRequest, HouseholdAdminSetupError, REMOTE_PROJECT_ID } from "@/lib/valueon-supabase";
@@ -11,7 +11,7 @@ import { getSupabaseConfig, getSupabaseHeaders, householdAdminRequest, Household
 
 const STORAGE_KEY = "valueon-calculator-data-v11";
 const LEGACY_STORAGE_KEYS = ["valueon-calculator-data-v9", "valueon-calculator-data-v10"];
-const PERSISTED_DATA_VERSION = 15;
+const PERSISTED_DATA_VERSION = 16;
 type HouseholdAdminSession = { token: string; expiresAt: number };
 
 type PersistedCalculatorData = {
@@ -41,7 +41,24 @@ function parsePersistedInputs(raw: string | null): PersistedCalculatorData | nul
 function normalizePersistedData(saved: PersistedCalculatorData) {
     const inputs = normalizeInputs(saved.inputs ?? {}, { preserveSavedDefaultItemBasis: (saved.version ?? 0) >= 11 });
     const version = saved.version ?? 0;
-    if (version >= 15) return inputs;
+    if (version >= 16) return inputs;
+    if (version === 15) {
+        // Only rebase prices generated from the previous default. Keep saved alternatives and manual rates.
+        const oldBase = 55_000_000;
+        if ((inputs.contributionRates?.secondRate ?? oldBase) !== oldBase) return inputs;
+        const previous = { ...currentContributionPlan(inputs), secondRate: oldBase };
+        const next = { ...previous, secondRate: SECOND_MEMBER_PRICE_PER_PYUNG };
+        return {
+            ...inputs,
+            contributionRates: inputs.contributionRates && { ...inputs.contributionRates, secondRate: next.secondRate },
+            unitAllocations: inputs.unitAllocations.map(a => {
+                if (a.tier !== "2nd" || !inputs.unitTypes.some(t => t.id === a.unitTypeId && t.category === "APARTMENT")) return a;
+                const oldPrice = planMemberRate(previous, a.unitTypeId, "2nd");
+                if (a.targetPricePerPyung !== oldPrice) return a;
+                return { ...a, targetPricePerPyung: planMemberRate(next, a.unitTypeId, "2nd") };
+            }),
+        };
+    }
     const plan = currentContributionPlan(inputs);
     const alternatives = { ...inputs.contributionAlternatives };
     for (const slot of ["one", "two"] as const) {

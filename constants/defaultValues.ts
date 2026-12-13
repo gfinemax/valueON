@@ -84,7 +84,7 @@ const defaultAdvancedCategories: CostCategory[] = [
 ];
 
 export const FIRST_MEMBER_PRICE_PER_PYUNG = 30_000_000;
-export const SECOND_MEMBER_PRICE_PER_PYUNG = 55_000_000;
+export const SECOND_MEMBER_PRICE_PER_PYUNG = 50_000_000;
 export const MEMBER_PREMIUM = { 18: 13, 25: 7 } as const;
 
 export const householdPreset = [
