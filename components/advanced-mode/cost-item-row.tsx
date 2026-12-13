@@ -18,12 +18,30 @@ import {
     AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { ProjectTarget, UnitAllocation, UnitType } from "@/types";
+import { calculateCostItemBreakdown, expenseVat } from "@/lib/analysis";
+import { SubItem, ProjectTarget, UnitAllocation, UnitType } from "@/types";
 import { MixConditionDialog } from "./mix-condition-dialog";
 import { AcquisitionTaxTemplate, PFInterestTemplate, ManagementFeeTemplate, LandPurchaseTemplate } from "./calculation-templates";
 
 
 
+
+function VatSelect({ name, included, disabled, onChange }: {
+    name: string;
+    included: boolean | "mixed";
+    disabled: boolean;
+    onChange: (included: boolean) => void;
+}) {
+    return (
+        <select aria-label={name + " 부가세"} disabled={disabled}
+            className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 disabled:bg-slate-50 disabled:text-slate-500"
+            value={String(included)} onChange={e => onChange(e.target.value === "true")}>
+            {included === "mixed" && <option value="mixed" disabled>부가세 혼합</option>}
+            <option value="false">부가세 제외</option>
+            <option value="true">부가세 포함 (+10%)</option>
+        </select>
+    );
+}
 
 function CalculationMemo({ name, value, onChange, locked }: {
     name: string;
@@ -65,9 +83,14 @@ function SubItemRow({
     onUpdate,
     onRemove,
     onUpdateMemo,
+    showVat, included, onVat, supply,
     disabled = false,
 }: {
-    sub: { id: string; name: string; amount: number; note?: string };
+    sub: SubItem;
+    showVat: boolean;
+    included: boolean;
+    onVat: (included: boolean) => void;
+    supply: number;
     onUpdate: (id: string, field: 'name' | 'amount', value: string | number) => void;
     onRemove: (id: string) => void;
     onUpdateMemo?: (id: string, memo: string) => void;
@@ -127,6 +150,10 @@ function SubItemRow({
                 </Button>
             )}
             <div className="col-span-full min-w-0">
+                {showVat && <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-600">
+                    <VatSelect name={sub.name} included={included} disabled={disabled} onChange={onVat} />
+                    <span>반영액 {(supply + expenseVat(supply, included)).toLocaleString("ko-KR")}원</span>
+                </div>}
                 <CalculationMemo name={sub.name} value={sub.note} locked={disabled}
                     onChange={onUpdateMemo && (text => onUpdateMemo(sub.id, text))} />
             </div>
@@ -140,7 +167,7 @@ export interface CostItemRowProps {
     name: string;
     amount: number;
     calculationBasis?: 'fixed' | 'per_unit' | 'per_site_pyung' | 'per_site_private' | 'per_site_public' | 'per_floor_pyung' | 'mix_linked' | 'manual_pyeong';
-    projectTarget?: ProjectTarget;
+    projectTarget: ProjectTarget;
     mixConditions?: Record<string, number>;
     unitAllocations?: UnitAllocation[];
     unitTypes?: UnitType[];
@@ -155,7 +182,9 @@ export interface CostItemRowProps {
     applicationRate?: number;
     manualArea?: number;
     memo?: string;
-    subItems?: { id: string; name: string; amount: number; note?: string }[];
+    subItems?: SubItem[];
+    includeVat?: boolean;
+    onUpdateVat: (included: boolean, subId?: string) => void;
     onAddSubItem?: (name: string, amount: number) => void;
     onUpdateSubItem?: (subId: string, field: 'name' | 'amount', value: string | number) => void;
     onRemoveSubItem?: (subId: string) => void;
@@ -238,7 +267,7 @@ export function CostItemRow({
     id, name, amount, calculationBasis, projectTarget,
     mixConditions, unitAllocations, unitTypes,
     onUpdate, onUpdateBasis, onUpdateCondition, onUpdateRate, onUpdateArea, onUpdateMemo, onRemove, applicationRate = 100, manualArea = 0, memo,
-    subItems = [], onAddSubItem, onUpdateSubItem, onRemoveSubItem, onUpdateSubItemMemo, onUpdateName, onToggleLock,
+    includeVat = false, onUpdateVat, subItems = [], onAddSubItem, onUpdateSubItem, onRemoveSubItem, onUpdateSubItemMemo, onUpdateName, onToggleLock,
     dragAttributes, dragListeners, isHighlighted, isLocked = false, isLockForced = false,
     compact = false,
     allowCategoryAdding = true,
@@ -363,7 +392,14 @@ export function CostItemRow({
 
     // Calculate formula display
     let secondaryFormulaText = "";
-    let calculatedTotal = 0;
+    const grouped = subItems.length > 0 && (!calculationBasis || calculationBasis === "fixed");
+    const firstVat = grouped ? subItems[0].includeVat ?? includeVat : includeVat;
+    const vatMode = grouped && subItems.some(sub => (sub.includeVat ?? includeVat) !== firstVat)
+        ? "mixed" : firstVat;
+    const { supply, vat, total: calculatedTotal } = calculateCostItemBreakdown(
+        { id, name, amount, includeVat, subItems, calculationBasis, mixConditions, manualArea, applicationRate },
+        { projectTarget, unitAllocations }
+    );
 
     const formatCompact = (val: number) => formatKrwMan(val);
     const basisValue = getBasisValue(calculationBasis, projectTarget, manualArea);
@@ -373,14 +409,10 @@ export function CostItemRow({
     const basisLabel = getBasisLabel(calculationBasis);
 
     if (projectTarget && calculationBasis && calculationBasis !== 'fixed') {
-        calculatedTotal = amount * basisValue * (applicationRate / 100);
 
         secondaryFormulaText = isSquareMeterBasis
             ? `㎡ 환산: ${formatArea(displayBasisValue)}㎡ × ${formatCompact(displayAmount)}/㎡ × ${applicationRate}%`
             : "";
-    } else {
-        // Fixed or default - 항상 공식 표시
-        calculatedTotal = amount * (applicationRate / 100);
     }
 
     const basisOptions = [
@@ -688,6 +720,11 @@ export function CostItemRow({
 
             {/* 3. Calculation Row - Template-based Layout */}
             <div className={`bg-white ${calcBoxClass} rounded-lg border border-slate-100 shadow-sm`}>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                    <VatSelect name={name} included={vatMode} disabled={isLocked} onChange={included => onUpdateVat(included)} />
+                    {grouped && <span>세부항목 일괄 적용</span>}
+                    {vatMode && <span className="break-words">공급가액 {supply.toLocaleString("ko-KR")}원 + 부가세 {vat.toLocaleString("ko-KR")}원</span>}
+                </div>
                 {calculationBasis && calculationBasis !== 'fixed' && projectTarget ? (
                     // Template Mode: [기준값] × [단가] × [적용률] = [결과]
                     <>
@@ -858,6 +895,10 @@ export function CostItemRow({
                         <SubItemRow
                             key={sub.id}
                             sub={sub}
+                            showVat={grouped}
+                            included={sub.includeVat ?? includeVat}
+                            supply={sub.amount * (applicationRate / 100)}
+                            onVat={included => onUpdateVat(included, sub.id)}
                             onUpdate={handleSubItemUpdate}
                             onRemove={handleSubItemRemove}
                             onUpdateMemo={onUpdateSubItemMemo}

@@ -51,6 +51,7 @@ interface CostCategoryDetailsProps {
     onUpdateItemBasis: (catId: string, itemId: string, basis: CostItem['calculationBasis']) => void;
     onUpdateItemCondition?: (catId: string, itemId: string, allocationId: string, amount: number) => void;
     onUpdateItemRate: (catId: string, itemId: string, rate: number) => void;
+    onUpdateItemVat: (catId: string, itemId: string, includeVat: boolean, subId?: string) => void;
     onUpdateItemArea?: (catId: string, itemId: string, area: number) => void;
     onUpdateItemMemo: (catId: string, itemId: string, memo: string) => void;
     onToggleItemLock: (catId: string, itemId: string, locked: boolean) => void;
@@ -90,6 +91,7 @@ export function CostCategoryDetails({
     onUpdateItemBasis,
     onUpdateItemCondition,
     onUpdateItemRate,
+    onUpdateItemVat,
     onUpdateItemArea,
     onUpdateItemMemo,
     onToggleItemLock,
@@ -175,6 +177,8 @@ export function CostCategoryDetails({
                                 onUpdateBasis={(itemId, basis) => onUpdateItemBasis(category.id, itemId, basis)}
                                 onUpdateCondition={(itemId, allocId, val) => onUpdateItemCondition?.(category.id, itemId, allocId, val)}
                                 onUpdateRate={(itemId, rate) => onUpdateItemRate(category.id, itemId, rate)}
+                                includeVat={item.includeVat}
+                                onUpdateVat={(included, subId) => onUpdateItemVat(category.id, item.id, included, subId)}
                                 onUpdateArea={(itemId, area) => onUpdateItemArea?.(category.id, itemId, area)}
                                 onUpdateMemo={(itemId, memo) => onUpdateItemMemo(category.id, itemId, memo)}
                                 onToggleLock={(itemId, locked) => onToggleItemLock(category.id, itemId, locked)}

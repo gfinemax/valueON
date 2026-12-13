@@ -60,6 +60,7 @@ interface AdvancedInputSectionProps {
     updateCategoryItemBasis: (catId: string, itemId: string, basis: CostItem['calculationBasis']) => void;
     updateCategoryItemCondition?: (catId: string, itemId: string, allocationId: string, amount: number) => void;
     updateCategoryItemRate: (catId: string, itemId: string, rate: number) => void;
+    updateCategoryItemVat: (catId: string, itemId: string, includeVat: boolean, subId?: string) => void;
     updateCategoryItemArea?: (catId: string, itemId: string, area: number) => void;
     updateCategoryItemMemo: (catId: string, itemId: string, memo: string) => void;
     toggleCategoryItemLock: (catId: string, itemId: string, locked: boolean) => void;
@@ -95,6 +96,7 @@ export function AdvancedInputSection({
     updateCategoryItemBasis,
     updateCategoryItemCondition,
     updateCategoryItemRate,
+    updateCategoryItemVat,
     updateCategoryItemArea,
     updateCategoryItemMemo,
     toggleCategoryItemLock,
@@ -365,6 +367,7 @@ export function AdvancedInputSection({
                     onUpdateItemBasis={updateCategoryItemBasis}
                     onUpdateItemCondition={updateCategoryItemCondition}
                     onUpdateItemRate={updateCategoryItemRate}
+                    onUpdateItemVat={updateCategoryItemVat}
                     onUpdateItemArea={updateCategoryItemArea}
                     onUpdateItemMemo={updateCategoryItemMemo}
                     onToggleItemLock={toggleCategoryItemLock}
@@ -532,6 +535,7 @@ export function AdvancedInputSection({
                                             onUpdateItemBasis={updateCategoryItemBasis}
                                             onUpdateItemCondition={updateCategoryItemCondition}
                                             onUpdateItemRate={updateCategoryItemRate}
+                                            onUpdateItemVat={updateCategoryItemVat}
                                             onUpdateItemArea={updateCategoryItemArea}
                                             onUpdateItemMemo={updateCategoryItemMemo}
                                             onToggleItemLock={toggleCategoryItemLock}
@@ -575,6 +579,7 @@ export function AdvancedInputSection({
                                     onUpdateItemBasis={updateCategoryItemBasis}
                                     onUpdateItemCondition={updateCategoryItemCondition}
                                     onUpdateItemRate={updateCategoryItemRate}
+                                    onUpdateItemVat={updateCategoryItemVat}
                                     onUpdateItemArea={updateCategoryItemArea}
                                     onUpdateItemMemo={updateCategoryItemMemo}
                                     onToggleItemLock={toggleCategoryItemLock}

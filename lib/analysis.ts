@@ -7,7 +7,7 @@ type CostCalculationContext = {
   unitAllocations?: AnalysisInputs["unitAllocations"];
 };
 
-export function calculateCostItemAmount(item: CostItem, inputs: CostCalculationContext) {
+export function calculateCostItemBreakdown(item: CostItem, inputs: CostCalculationContext) {
   let itemAmount = item.amount;
 
   if (item.calculationBasis === "per_unit") {
@@ -29,8 +29,21 @@ export function calculateCostItemAmount(item: CostItem, inputs: CostCalculationC
     itemAmount = item.amount * (item.manualArea || 0);
   }
 
-  const rate = item.applicationRate !== undefined ? item.applicationRate : 100;
-  return itemAmount * (rate / 100);
+  const rate = (item.applicationRate ?? 100) / 100;
+  const supply = itemAmount * rate;
+  const children = item.calculationBasis && item.calculationBasis !== "fixed" ? undefined : item.subItems;
+  const vat = children?.length
+    ? children.reduce((sum, sub) => sum + expenseVat(sub.amount * rate, sub.includeVat ?? item.includeVat), 0)
+    : expenseVat(supply, item.includeVat);
+  return { supply, vat, total: supply + vat };
+}
+
+export function expenseVat(supply: number, included = false) {
+  return included ? Math.round(supply / 10) : 0;
+}
+
+export function calculateCostItemAmount(item: CostItem, inputs: CostCalculationContext) {
+  return calculateCostItemBreakdown(item, inputs).total;
 }
 
 export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult {

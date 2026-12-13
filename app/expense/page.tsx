@@ -27,6 +27,7 @@ function ExpensePageContent() {
         updateCategoryItemArea,
         updateCategoryItemCondition,
         updateCategoryItemRate,
+        updateCategoryItemVat,
         updateCategoryItemMemo,
         toggleCategoryItemLock,
         addCategoryItem,
@@ -100,6 +101,7 @@ function ExpensePageContent() {
                             updateCategoryItemBasis={updateCategoryItemBasis}
                             updateCategoryItemCondition={updateCategoryItemCondition}
                             updateCategoryItemRate={updateCategoryItemRate}
+                            updateCategoryItemVat={updateCategoryItemVat}
                             updateCategoryItemMemo={updateCategoryItemMemo}
                             toggleCategoryItemLock={toggleCategoryItemLock}
                             addCategoryItem={addCategoryItem}

@@ -509,3 +509,26 @@ console.log('PASS: commercial sale, fee exclusion, deficit reduction, persistenc
 const surplus = calculateAnalysisResult(inputs);
 assert.equal(surplus.deficitAllocation.allocatedTotal,0);
 console.log('PASS: household migration, prices, 20.16-billion-won deficit allocation, toggles, persistence, rental exclusion, cost/count/area recalculation, and no double charging');
+
+// VAT is derived from the entered supply amount, never written into it.
+{
+    const { calculateCostItemBreakdown } = load('lib/analysis.ts');
+    const item = { id:'vat', name:'VAT', amount:1000000, calculationBasis:'fixed' };
+    const cost = overrides => calculateCostItemBreakdown({...item, ...overrides}, inputs);
+    assert.equal(cost({}).total,1000000);
+    assert.equal(cost({includeVat:true}).total,1100000);
+    assert.equal(cost({includeVat:false}).total,1000000);
+    assert.equal(cost({includeVat:true,applicationRate:70}).total,770000);
+    assert.equal(cost({includeVat:true,calculationBasis:'manual_pyeong',manualArea:5}).total,5500000);
+    const subItems = [{id:'a',name:'A',amount:600000,includeVat:true},{id:'b',name:'B',amount:400000,includeVat:false}];
+    assert.deepEqual(cost({includeVat:true,subItems}),{supply:1000000,vat:60000,total:1060000});
+    assert.equal(cost({subItems,applicationRate:50}).total,530000);
+    const fixture = {...inputs,advancedCategories:[{id:'vat',title:'VAT',items:[{...item,subItems},{...item,id:'base',amount:400000000000}]}]};
+    const restored = normalizePersistedData({version:16,inputs:fixture});
+    const result = calculateAnalysisResult(restored);
+    assert.equal(restored.advancedCategories.find(c=>c.id==="vat").items[0].amount,1000000);
+    const before = calculateAnalysisResult({...restored, advancedCategories:restored.advancedCategories.map(c=>c.id==="vat" ? {...c, items:[item,c.items[1]]} : c)});
+    assert.equal(result.totalProjectCost-before.totalProjectCost,60000);
+    assert.equal(result.deficitAllocation.deficit-before.deficitAllocation.deficit,60000);
+    console.log('PASS: VAT, rates, mixed subitems, persistence and deficit');
+}

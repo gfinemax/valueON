@@ -930,6 +930,26 @@ export function useCalculator() {
         });
     }
 
+    const updateCategoryItemVat = (categoryId: string, itemId: string, includeVat: boolean, subId?: string) => {
+        setInputs(prev => {
+            if (isItemLocked(prev.advancedCategories, categoryId, itemId)) return prev;
+            const advancedCategories = prev.advancedCategories.map(cat => {
+                if (cat.id !== categoryId) return cat;
+                const items = cat.items.map(item => {
+                    if (item.id !== itemId) return item;
+                    const subItems = item.subItems?.map(sub => subId && sub.id !== subId
+                        ? sub : { ...sub, includeVat });
+                    if (!subId) return { ...item, includeVat, subItems };
+                    const allIncluded = subItems?.every(sub => sub.includeVat ?? item.includeVat);
+                    const allExcluded = subItems?.every(sub => !(sub.includeVat ?? item.includeVat));
+                    return { ...item, subItems, includeVat: allIncluded ? true : allExcluded ? false : item.includeVat };
+                });
+                return { ...cat, items };
+            });
+            return { ...prev, advancedCategories };
+        });
+    };
+
     const updateCategoryItemRate = (categoryId: string, itemId: string, rate: number) => {
         setInputs((prev) => {
             if (isItemLocked(prev.advancedCategories, categoryId, itemId)) return prev;
@@ -1167,6 +1187,7 @@ export function useCalculator() {
         updateCategoryItemBasis,
         updateCategoryItemCondition,
         updateCategoryItemRate,
+        updateCategoryItemVat,
         updateCategoryItemMemo,
         toggleCategoryItemLock,
         addCategoryItem,

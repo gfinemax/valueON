@@ -165,6 +165,7 @@ export type HouseholdScenarioAction =
   | { type: "apply"; id: HouseholdScenarioId };
 
 export interface SubItem {
+  includeVat?: boolean;
   id: string;
   name: string;
   amount: number;
@@ -172,6 +173,7 @@ export interface SubItem {
 }
 
 export interface CostItem {
+  includeVat?: boolean;
   id: string;
   name: string;
   amount: number;
