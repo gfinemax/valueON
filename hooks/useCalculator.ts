@@ -15,16 +15,23 @@ const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const SUPABASE_TABLE = process.env.NEXT_PUBLIC_SUPABASE_PROJECTS_TABLE || "valueon_projects";
 type HouseholdAdminSession = { token: string; expiresAt: number };
 
+class HouseholdAdminSetupError extends Error {}
+
 async function householdAdminRequest<T>(endpoint: "login" | "save", body: object): Promise<T> {
     const config = getSupabaseConfig();
     const headers = getSupabaseHeaders(true);
-    if (!config || !headers || config.table !== "valueon_projects") throw new Error("Household admin storage unavailable");
+    if (!config || !headers || config.table !== "valueon_projects") {
+        throw new HouseholdAdminSetupError("관리자 인증에 필요한 ValueOn Supabase 설정을 확인해 주세요.");
+    }
     const response = await fetch(`${config.url}/rest/v1/rpc/valueon_household_admin_${endpoint}`, {
         method: "POST",
         headers,
         body: JSON.stringify({ ...body, p_project_id: REMOTE_PROJECT_ID }),
         cache: "no-store",
     });
+    if (response.status === 404) {
+        throw new HouseholdAdminSetupError("Supabase에 관리자 인증 기능이 설치되어 있지 않습니다. 프로젝트 소유자가 인증 SQL을 적용하고 PIN을 설정해야 합니다.");
+    }
     if (!response.ok) throw new Error("Household admin request failed");
     return response.json() as Promise<T>;
 }
@@ -297,8 +304,9 @@ export function useCalculator() {
             if (result.status === "locked") return "인증 시도 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요.";
             if (result.status === "unconfigured") return "이 프로젝트에 관리자 PIN이 설정되어 있지 않습니다.";
             return "PIN이 일치하지 않습니다.";
-        } catch {
-            return "관리자 인증 서버에 연결할 수 없습니다. 서버 설정과 네트워크를 확인해 주세요.";
+        } catch (error) {
+            return error instanceof HouseholdAdminSetupError ? error.message
+                : "관리자 인증 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
         }
     };
 
@@ -709,8 +717,9 @@ export function useCalculator() {
                 : status === "expired" ? "관리자 인증이 만료되었습니다. PIN을 다시 입력해 주세요."
                     : "세대 배분안을 저장할 수 없습니다.");
             return false;
-        } catch {
-            setHouseholdAdminError("서버에 세대 배분안을 저장할 수 없습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
+        } catch (error) {
+            setHouseholdAdminError(error instanceof HouseholdAdminSetupError ? error.message
+                : "서버에 세대 배분안을 저장할 수 없습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
             return false;
         } finally {
             householdSavePending.current = false;
