@@ -113,7 +113,7 @@ export function UnitMixStats({ unitTypes, allocations, unitPricing }: UnitMixSta
                 value={formatEok(totalRevenue)}
                 description={`아파트 ${apartmentUnits}세대 / 임대 ${rentalCount}세대${miscCount > 0 ? ` / 기타 ${miscCount}건` : ""} 기준`}
                 tone="positive"
-                sticky
+                className="lg:sticky lg:top-0 lg:z-30"
                 items={[
                     {
                         label: "총 세대 구성",

@@ -61,7 +61,7 @@ interface IncomeCategorySummary {
     color: string;
     border: string;
     rows: IncomeRow[];
-    itemCount: number;
+    appliedRows: IncomeRow[];
     householdCount: number;
     revenue: number;
     note?: string;
@@ -142,8 +142,38 @@ function isIncomeCategoryId(value: string | null): value is IncomeCategoryId {
     return value !== null && value in CATEGORY_META;
 }
 
-function formatEok(amount: number) {
-    return formatKrwEok(amount);
+function formatEok(amount: number, precision = 2) {
+    return amount !== 0 && Math.abs(amount) < 1_000_000
+        ? Math.round(amount).toLocaleString("ko-KR") + "원"
+        : formatKrwEok(amount, precision);
+}
+
+function IncomeBreakdown({ rows, misc }: { rows: IncomeRow[]; misc: boolean }) {
+    return (
+        <span className="mt-4 grid w-full grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-2 gap-y-2 border-t border-slate-100 pt-3 text-right text-xs tabular-nums text-slate-500 sm:gap-x-4 sm:text-sm">
+            <span className="text-left">{misc ? "항목" : "평형"}</span>
+            <span>{misc ? "건수" : "세대수"}</span>
+            <span>{misc ? "건당" : "세대당"}</span>
+            <span>수입 총액</span>
+            {rows.map(row => {
+                const count = row.allocation.count;
+                const missing = count > 0 && !misc && row.baseTotalPrice === 0;
+                return (
+                    <span key={row.allocation.id} className="contents">
+                        <span title={row.unitType.name} className="break-words text-left font-semibold text-slate-700">
+                            {row.unitType.name.replace(/^공공임대\s+/, "")}
+                            {missing && <span className="block text-xs text-amber-800">단가 미입력</span>}
+                        </span>
+                        <span className="text-slate-700">{count.toLocaleString("ko-KR")}</span>
+                        <span title={Math.round(row.totalPrice).toLocaleString("ko-KR") + "원"}>{formatEok(row.totalPrice, 4)}</span>
+                        <span className="font-bold text-slate-900" title={Math.round(row.revenue).toLocaleString("ko-KR") + "원"}>
+                            {formatEok(row.revenue)}
+                        </span>
+                    </span>
+                );
+            })}
+        </span>
+    );
 }
 
 function getRows(
@@ -195,11 +225,11 @@ export function IncomeCategorySection({
     onAddMiscIncomeItem,
     onDeleteAllocation,
 }: IncomeCategorySectionProps) {
-    const [selectedCategoryId, setSelectedCategoryId] = useState<IncomeCategoryId | null>(null);
+    const [appliedOnly, setAppliedOnly] = useState(true);
+    const [selectedCategoryId, setSelectedCategoryId] = useState<IncomeCategoryId | null>();
     const canEditRows = isEditMode && (deficitAllocation?.unlocked ||
         (selectedCategoryId !== "member1" && selectedCategoryId !== "member2"));
     const [detailPanelWidth, setDetailPanelWidth] = useState(500);
-    const restoredCategoryRef = useRef(false);
     const layoutRef = useRef<HTMLElement>(null);
 
     const commercialAmount = unitPricing?.find(row => row.allocationId === commercialId)?.totalPrice ?? 0;
@@ -212,7 +242,7 @@ export function IncomeCategorySection({
         const rentalRows = rows.filter((row) => row.unitType.category === "RENTAL");
         const otherRows = rows.filter((row) => row.unitType.category === "MISC");
 
-        const buildSummary = (id: IncomeCategoryId, categoryRows: IncomeRow[], itemCount = categoryRows.length) => {
+        const buildSummary = (id: IncomeCategoryId, categoryRows: IncomeRow[]) => {
             const meta = CATEGORY_META[id];
             const commercial = id === "other" ? commercialAmount : 0;
             const customMeta = incomeCategoryMetadata?.find(m => m.id === id);
@@ -220,7 +250,9 @@ export function IncomeCategorySection({
                 id,
                 ...meta,
                 rows: categoryRows,
-                itemCount: itemCount + Number(commercial > 0),
+                // Keep allocated households visible even when their price still needs input.
+                appliedRows: categoryRows.filter(row => row.allocation.count > 0 &&
+                    (id !== "other" || row.revenue !== 0)),
                 householdCount: categoryRows.reduce((sum, row) => sum + row.allocation.count, Number(commercial > 0)),
                 revenue: categoryRows.reduce((sum, row) => sum + row.revenue, commercial),
                 title: customMeta?.title || meta.title,
@@ -238,35 +270,27 @@ export function IncomeCategorySection({
     }, [allocations, unitPricing, unitTypes, incomeCategoryMetadata, commercialAmount]);
 
     const totalRevenue = summaries.reduce((sum, summary) => sum + summary.revenue, 0);
-    const selectedCategory = summaries.find((summary) => summary.id === selectedCategoryId);
+    const hasAppliedRows = (summary: IncomeCategorySummary) =>
+        summary.appliedRows.length > 0 || (summary.id === "other" && commercialAmount > 0);
+    const cards = appliedOnly ? summaries.filter(hasAppliedRows) : summaries;
+    const inactive = appliedOnly && isEditMode ? summaries.filter(summary => !hasAppliedRows(summary)) : [];
+    const selectedCategory = (isEditMode ? summaries : cards).find(summary => summary.id === selectedCategoryId);
+    const detailRows = (isEditMode || !appliedOnly ? selectedCategory?.rows : selectedCategory?.appliedRows) ?? [];
+    const toggleCategory = (id: IncomeCategoryId) => {
+        setSelectedCategoryId(current => current === id ? null : id);
+    };
 
     useEffect(() => {
-        if (restoredCategoryRef.current) {
-            return;
-        }
-
-        restoredCategoryRef.current = true;
-        const savedCategoryId = window.localStorage.getItem(INCOME_DETAIL_STORAGE_KEY);
-        if (isIncomeCategoryId(savedCategoryId) && summaries.some((summary) => summary.id === savedCategoryId)) {
-            const timeoutId = window.setTimeout(() => setSelectedCategoryId(savedCategoryId), 0);
-            return () => window.clearTimeout(timeoutId);
-        }
-    }, [summaries]);
+        const saved = window.localStorage.getItem(INCOME_DETAIL_STORAGE_KEY);
+        const timer = window.setTimeout(() => setSelectedCategoryId(isIncomeCategoryId(saved) ? saved : null), 0);
+        return () => window.clearTimeout(timer);
+    }, []);
 
     useEffect(() => {
-        if (!selectedCategoryId) {
-            window.localStorage.removeItem(INCOME_DETAIL_STORAGE_KEY);
-            return;
-        }
-
-        if (!summaries.some((summary) => summary.id === selectedCategoryId)) {
-            setSelectedCategoryId(null);
-            window.localStorage.removeItem(INCOME_DETAIL_STORAGE_KEY);
-            return;
-        }
-
-        window.localStorage.setItem(INCOME_DETAIL_STORAGE_KEY, selectedCategoryId);
-    }, [selectedCategoryId, summaries]);
+        if (selectedCategoryId === undefined) return;
+        if (selectedCategoryId) window.localStorage.setItem(INCOME_DETAIL_STORAGE_KEY, selectedCategoryId);
+        else window.localStorage.removeItem(INCOME_DETAIL_STORAGE_KEY);
+    }, [selectedCategoryId]);
 
     const clampDetailPanelWidth = (width: number) => {
         const containerWidth = layoutRef.current?.getBoundingClientRect().width ?? 0;
@@ -322,29 +346,54 @@ export function IncomeCategorySection({
             <div className="min-w-0 space-y-3 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:pr-2 lg:pb-10">
                 {summaryContent}
 
-                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-700">
-                    <span className="inline-block h-4 w-1 rounded-full bg-slate-800" />
-                    수입 카테고리
-                </h3>
-
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    {summaries.map((summary) => {
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-sm font-bold text-slate-700">
+                        <span className="inline-block h-4 w-1 rounded-full bg-slate-800" />
+                        수입 카테고리
+                    </h3>
+                    <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+                        <input type="checkbox" checked={appliedOnly} className="size-4 accent-emerald-700"
+                            onChange={event => {
+                                const checked = event.target.checked;
+                                if (checked && !isEditMode && selectedCategory && !hasAppliedRows(selectedCategory)) {
+                                    setSelectedCategoryId(null);
+                                }
+                                setAppliedOnly(checked);
+                            }} />
+                        반영 항목만 보기
+                    </label>
+                </div>
+                {inactive.length > 0 && <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                    <span>미반영 항목 관리</span>
+                    {inactive.map(summary => <button key={summary.id} type="button"
+                        aria-expanded={selectedCategoryId === summary.id}
+                        className="rounded-lg border bg-white px-3 py-2 font-semibold hover:bg-slate-50 aria-expanded:border-blue-500 aria-expanded:text-blue-700"
+                        onClick={() => toggleCategory(summary.id)}>{summary.title} 상세</button>)}
+                </div>}
+                {!cards.length && <p className="rounded-xl border border-dashed p-5 text-center text-sm text-slate-600">
+                    반영된 수입이 없습니다. ‘반영 항목만 보기’를 해제하면 전체 항목을 볼 수 있습니다.
+                </p>}
+                <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))]">
+                    {cards.map((summary) => {
                         const percent = totalRevenue > 0 ? (summary.revenue / totalRevenue) * 100 : 0;
                         const selected = summary.id === selectedCategory?.id;
-                        const priceRows = summary.rows
+                        const misc = summary.id === "other";
+                        const showCommercial = misc && (!appliedOnly || commercialAmount > 0);
+                        const priceRows = (appliedOnly ? summary.appliedRows : summary.rows)
                             .slice()
                             .sort((a, b) => a.unitType.supplyArea - b.unitType.supplyArea);
 
+                        const itemCount = misc ? priceRows.length + Number(commercialAmount > 0)
+                            : new Set(priceRows.map(row => row.unitType.id)).size;
                         return (
                             <button
                                 key={summary.id}
                                 type="button"
-                                onClick={() => setSelectedCategoryId((currentId) => (
-                                    currentId === summary.id ? null : summary.id
-                                ))}
-                                className={`group min-h-[168px] rounded-xl border border-slate-200 border-l-4 bg-white p-4 text-left shadow-sm transition hover:border-slate-300 hover:shadow-md ${summary.border} ${selected ? "ring-2 ring-blue-400 shadow-md" : ""}`}
+                                aria-expanded={selected}
+                                onClick={() => toggleCategory(summary.id)}
+                                className={`group flex min-w-0 flex-col rounded-xl border border-slate-200 border-l-4 bg-white p-4 text-left shadow-sm transition hover:border-slate-300 hover:shadow-md ${summary.border} ${selected ? "ring-2 ring-blue-400 shadow-md" : ""}`}
                             >
-                                <div className="flex items-start justify-between gap-3">
+                                <div className="flex w-full items-start justify-between gap-3">
                                     <div className="flex min-w-0 items-start gap-3">
                                         <GripVertical className="mt-0.5 h-4 w-4 shrink-0 text-slate-300" />
                                         <div className="min-w-0 flex-1">
@@ -395,7 +444,7 @@ export function IncomeCategorySection({
                                                 <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                                                     {percent.toFixed(1)}%
                                                 </span>
-                                                <span className="text-sm text-slate-400">항목 {summary.itemCount}개</span>
+                                                <span className="text-sm text-slate-400">{itemCount}개 {misc ? "항목" : "평형"}</span>
                                                 <span className="text-sm text-slate-400">{summary.householdCount}{summary.id === "other" ? "건" : "세대"}</span>
                                             </div>
                                         </div>
@@ -421,32 +470,18 @@ export function IncomeCategorySection({
                                     </Tooltip>
                                 </div>
 
-                                {summary.id === "other" && (
-                                    <div className="mt-4 flex flex-wrap justify-between gap-1 rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">
+                                {showCommercial && (
+                                    <div className="mt-4 flex w-full flex-wrap justify-between gap-1 rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">
                                         <span>{commercialName}</span>
                                         <span>{commercialAmount ? formatKrwEok(commercialAmount, 2) : "계산하기 · 미반영"}</span>
                                     </div>
                                 )}
-                                {priceRows.length > 0 && (
-                                    <div className="mt-5 space-y-1.5 border-t border-slate-100 pt-3">
-                                        {priceRows.map((row) => (
-                                            <div key={row.allocation.id} className="flex min-w-0 items-center justify-between gap-3 text-sm">
-                                                <span className="truncate font-semibold text-slate-600">
-                                                    {row.unitType.name}
-                                                </span>
-                                                <span
-                                                    className="shrink-0 font-bold tabular-nums text-slate-900"
-                                                    title={`정확값 ${formatKrwThousands(row.totalPrice)}`}
-                                                >
-                                                    {formatKrwEok(row.totalPrice)}
-                                                </span>
-                                            </div>
-                                        ))}
-                                    </div>
+                                {priceRows.length > 0 && <IncomeBreakdown rows={priceRows} misc={misc} />}
+                                {!priceRows.length && !showCommercial && (
+                                    <span className="mt-4 text-sm text-slate-500">배정된 세대가 없습니다.</span>
                                 )}
-
                                 <div
-                                    className="mt-4 text-right text-2xl font-extrabold tracking-tight text-slate-950"
+                                    className="mt-auto w-full pt-4 text-right text-2xl font-extrabold tracking-tight text-slate-950"
                                     title={`정확값 ${formatKrwThousands(summary.revenue)}`}
                                 >
                                     {formatEok(summary.revenue)}
@@ -523,14 +558,14 @@ export function IncomeCategorySection({
                     </div>
 
                     <div className="rounded-b-xl bg-slate-50/60 p-4">
-                        {selectedCategory.id === "other" && (
+                        {selectedCategory.id === "other" && (isEditMode || !appliedOnly || commercialAmount > 0) && (
                             <CommercialSalePanel key={String(isEditMode)} settings={commercialSale} editable={isEditMode}
                                 possibleDuplicate={selectedCategory.rows.some(row => row.revenue > 0 && /근린|상가|부대시설/.test(row.unitType.name))}
                                 onSave={onSaveCommercialSale} />
                         )}
-                        {selectedCategory.rows.length > 0 ? (
+                        {detailRows.length > 0 ? (
                             <div className="space-y-3">
-                                {selectedCategory.rows.map((row) => (
+                                {detailRows.map((row) => (
                                     <IncomeDetailRow
                                         key={row.allocation.id}
                                         row={row}
