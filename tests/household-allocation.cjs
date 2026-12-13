@@ -12,7 +12,7 @@ function load(relative) {
     const loaded = { exports: {} };
     cache.set(filename, loaded);
     let source = fs.readFileSync(filename, 'utf8');
-    if (relative === 'hooks/useCalculator.ts') source += '\nexport { normalizeInputs };';
+    if (relative === 'hooks/useCalculator.ts') source += '\nexport { normalizeInputs, normalizePersistedData };';
     const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
     const localRequire = (name) => name.startsWith('@/') ? load(name.slice(2) + '.ts') : require(name);
     vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename })(localRequire, loaded, loaded.exports);
@@ -25,7 +25,7 @@ const {
     buildHouseholdPlan, changeHouseholdSupply, getHouseholdRows, getHouseholdTargets, householdRowBalance, moveHouseholdAllocation,
     applyHouseholdRowEdits, preserveHouseholdSupplyAreas, sumHouseholdRows, snapshotHouseholds, suggestGeneralAllocation, updateHouseholdScenario,
 } = load('lib/household-allocation.ts');
-const { normalizeInputs } = load('hooks/useCalculator.ts');
+const { normalizeInputs, normalizePersistedData } = load('hooks/useCalculator.ts');
 const inputs = structuredClone(defaultValues);
 const scenarios = getHouseholdScenarios(inputs);
 assert.equal(scenarios.activeId, 'baseline');
@@ -146,7 +146,7 @@ const presetSaved = updateHouseholdScenario(reopenedScenario, {
 });
 const presetApplied = updateHouseholdScenario(presetSaved, { type: 'apply', id: 'alternative2' });
 assert.equal(presetApplied.projectTarget.totalHouseholds, 262);
-assert.equal(presetApplied.unitAllocations.find((item) => item.unitTypeId === 'unit-49a' && item.tier === '1st').targetPricePerPyung, 45000000);
+assert.equal(presetApplied.unitAllocations.find((item) => item.unitTypeId === 'unit-49a' && item.tier === '1st').targetPricePerPyung, 33900000);
 const result = calculateAnalysisResult(inputs);
 assert.equal(inputs.projectTarget.totalHouseholds, 262);
 assert.equal(inputs.unitAllocations.filter(a => a.tier === '1st').reduce((s,a) => s+a.count,0),150);
@@ -158,10 +158,10 @@ for (const row of householdPreset) {
 }
 const rentalRevenue = inputs.unitAllocations.filter(a => a.unitTypeId.startsWith('rental-')).reduce((sum,a) => sum + a.count * inputs.unitTypes.find(t => t.id === a.unitTypeId).supplyArea * a.targetPricePerPyung,0);
 assert.equal(rentalRevenue, 6552000000);
-assert.equal(result.totalRevenue, 338262000000);
+assert.equal(result.totalRevenue, 281123500000);
 assert.deepEqual(JSON.parse(JSON.stringify(normalizeInputs(inputs).unitAllocations)), inputs.unitAllocations);
-assert.equal(result.unitPricing.find(p => p.allocationId === 'alloc-49a-1st').totalPrice,810000000);
-assert.equal(result.unitPricing.find(p => p.allocationId === 'alloc-49a-2nd').totalPrice,990000000);
+assert.equal(result.unitPricing.find(p => p.allocationId === 'alloc-49a-1st').totalPrice,610200000);
+assert.equal(result.unitPricing.find(p => p.allocationId === 'alloc-49a-2nd').totalPrice,1010200000);
 const temporaryAreaSaved = { ...inputs, unitTypes: inputs.unitTypes.map(t => t.id.endsWith('49a') ? { ...t, supplyArea: 21 } : t) };
 assert.equal(normalizeInputs(temporaryAreaSaved).unitTypes.find(t => t.id === 'unit-49a').supplyArea,18);
 const changed = updateHouseholdCountInInputs(inputs,'unit-59c','1st',17);
@@ -172,7 +172,7 @@ assert.equal(inputs.unitAllocations.find(a=>a.id==='alloc-59c-1st').count,16);
 assert.equal(updateHouseholdCountInInputs(inputs,'unit-49a','1st',-3).unitTypes.find(t=>t.id==='unit-49a').totalUnits,7);
 const areaChanged = updateHouseholdSupplyArea(inputs,'unit-59c',26);
 assert.equal(areaChanged.unitTypes.find(t=>t.id==='rental-59c').supplyArea,26);
-assert.equal(calculateAnalysisResult(areaChanged).totalRevenue - result.totalRevenue,1426000000);
+assert.equal(calculateAnalysisResult(areaChanged).totalRevenue - result.totalRevenue,1219600000);
 const legacy = { ...inputs, unitTypes:[{id:'u1',name:'59 Type',category:'APARTMENT',supplyArea:25,totalUnits:125},{id:'custom',name:'Other',category:'MISC',supplyArea:1}],unitAllocations:[{id:'a1',unitTypeId:'u1',tier:'1st',count:125,targetPricePerPyung:30000000},{id:'custom-income',unitTypeId:'custom',tier:'General',count:1,targetPricePerPyung:1000000}] };
 const normalizedLegacy = normalizeInputs(legacy);
 assert.equal(normalizedLegacy.unitTypes.some(t=>t.id==='unit-49a'),true);
@@ -203,7 +203,7 @@ assert.equal(upgraded.unitTypes.filter(t=>t.category==='RENTAL').reduce((sum,t)=
 assert.equal(upgraded.unitAllocations.filter(a=>a.tier==='1st').reduce((sum,a)=>sum+a.count,0),150);
 assert.equal(upgraded.unitAllocations.filter(a=>a.tier==='2nd').reduce((sum,a)=>sum+a.count,0),94);
 assert.equal(upgraded.unitTypes.some(t=>t.id==='u3'),false);
-assert.equal(calculateAnalysisResult(upgraded).totalRevenue,338263000000);
+assert.equal(calculateAnalysisResult(upgraded).totalRevenue,281124500000);
 assert.deepEqual(JSON.parse(JSON.stringify(normalizeInputs(upgraded))),JSON.parse(JSON.stringify(upgraded)));
 const editedThenReloaded = normalizeInputs(updateHouseholdCountInInputs(upgraded,'unit-49a','1st',14));
 assert.equal(editedThenReloaded.projectTarget.totalHouseholds,263);
@@ -213,11 +213,92 @@ const consolidated = updateHouseholdCountInInputs(duplicated, 'unit-49a', '1st',
 assert.equal(consolidated.unitAllocations.filter(a => a.unitTypeId === 'unit-49a' && a.tier === '1st').reduce((sum,a) => sum+a.count,0),15);
 // Actual project deficit is recovered from original prices, including rental
 // income, then allocated only to apartment members by supply area.
+const uniform = structuredClone(inputs);
+uniform.unitAllocations.filter(a=>a.tier==='1st').forEach(a=>a.targetPricePerPyung=30000000);
+uniform.unitAllocations.filter(a=>a.tier==='2nd').forEach(a=>a.targetPricePerPyung=55000000);
+const weighted = normalizePersistedData({version:12, inputs:uniform});
+for (const row of calculateAnalysisResult(weighted).deficitAllocation.comparisons) {
+    assert.equal(row.base, {18:610200000,25:802500000,34:1020000000}[row.area]);
+    assert.equal(row.extra,0);
+    assert.ok(row.difference>=400000000);
+}
+assert.equal(normalizePersistedData({version:13, inputs:uniform}).unitAllocations.find(a=>a.id==='alloc-49a-1st').targetPricePerPyung,30000000);
+const oldWeighted = structuredClone(inputs);
+for (const a of oldWeighted.unitAllocations) {
+    if (a.unitTypeId === 'unit-49a') a.targetPricePerPyung = a.tier === '1st' ? 33000000 : 994000000 / 18;
+    if (a.unitTypeId.startsWith('unit-59') && a.tier === '1st') a.targetPricePerPyung = 31500000;
+}
+const upgradedRates = normalizePersistedData({version:13, inputs:oldWeighted});
+assert.deepEqual(upgradedRates.unitAllocations, normalizeInputs(inputs).unitAllocations);
+assert.equal(normalizePersistedData({version:14, inputs:oldWeighted}).unitAllocations.find(a=>a.id==='alloc-49a-1st').targetPricePerPyung,33000000);
+const weightedCost = structuredClone(weighted);
+weightedCost.advancedCategories = [{id:'cost',title:'사업비',items:[{id:'cost',amount:result.totalRevenue+3929000000}]}];
+const funded = calculateAnalysisResult(weightedCost);
+assert.equal(funded.deficitAllocation.remainingDeficit,0);
+assert.equal(funded.totalRevenue,weightedCost.advancedCategories[0].items[0].amount);
+for (const row of funded.deficitAllocation.comparisons) {
+    assert.equal(Math.round(row.extra), {18:0,25:25000000,34:34000000}[row.area]);
+}
+assert.ok(funded.unitPricing.filter(p=>p.tier!=='1st').every(p=>p.additionalContribution===0));
+const { currentContributionPlan, applyContributionPlan } = load('lib/contribution-plan.ts');
+const equalPlan = { ...currentContributionPlan(weightedCost), basis:'equal', gap:300000000 };
+const equalInputs = applyContributionPlan(weightedCost, equalPlan, false);
+assert.equal(equalInputs.unitAllocations, weightedCost.unitAllocations);
+const equalResult = calculateAnalysisResult(equalInputs);
+assert.ok(equalResult.deficitAllocation.comparisons.every(row=>Math.abs(row.extra-3929000000/150)<0.001));
+const priceResult = calculateAnalysisResult(applyContributionPlan(equalInputs,{...equalPlan,basis:'price'},false));
+assert.ok(priceResult.deficitAllocation.comparisons.every(row=>Math.abs(row.extra/row.base-3929000000/130055100000)<1e-9));
+const alternative = { ...equalPlan, rate:31000000, premium18:10, premium25:6 };
+const alternatives = { ...equalInputs, contributionAlternatives:{one:alternative} };
+const restored = normalizePersistedData({version:14,inputs:JSON.parse(JSON.stringify(alternatives))});
+assert.deepEqual(restored.contributionAlternatives.one,alternative);
+assert.deepEqual(currentContributionPlan(restored),equalPlan);
+const appliedRates = applyContributionPlan(restored, alternative, true);
+const updated = appliedRates.unitAllocations;
+assert.equal(updated.find(a=>a.id==='alloc-49a-1st').targetPricePerPyung,34100000);
+assert.equal(updated.find(a=>a.id==='alloc-59a-1st').targetPricePerPyung,32860000);
+assert.equal(updated.find(a=>a.id==='alloc-84a-1st').targetPricePerPyung,31000000);
+assert.deepEqual(updated.filter(a=>a.tier!=='1st'),restored.unitAllocations.filter(a=>a.tier!=='1st'));
+const historical = structuredClone(uniform);
+historical.unitAllocations.filter(a=>a.tier==='1st').forEach(a=>a.targetPricePerPyung=45000000);
+const migrated = normalizePersistedData({version:11,inputs:historical});
+assert.equal(migrated.unitAllocations.find(a=>a.id==='alloc-84a-1st').targetPricePerPyung,30000000);
+assert.equal(normalizePersistedData({version:12,inputs:historical}).unitAllocations.find(a=>a.id==='alloc-84a-1st').targetPricePerPyung,45000000);
+assert.equal(result.estimatedPrices.type84,1020000000);
+assert.equal(calculateAnalysisResult(updateHouseholdSupplyArea(inputs,'unit-84a',32)).estimatedPrices.type84,960000000);
 const deficitInputs = {
-    ...structuredClone(inputs),
+    ...historical,
     advancedCategories: [{ id: 'test-cost', title: '사업비', items: [{ id: 'cost', name: '사업비', amount: 358422000000, calculationBasis: 'fixed' }] }],
     allocateDeficitToMembers: true,
+    deficitScope: "all",
 };
+const firstOnly = { ...deficitInputs, deficitScope: undefined };
+const blocked = calculateAnalysisResult(firstOnly);
+assert.equal(blocked.deficitAllocation.memberArea,4163);
+assert.equal(blocked.deficitAllocation.memberCount,150);
+assert.equal(blocked.deficitAllocation.remainingDeficit,20160000000);
+assert.equal(blocked.totalRevenue,338262000000);
+const reference = structuredClone(firstOnly);
+reference.unitAllocations.filter(a=>a.tier==='1st').forEach(a=>a.targetPricePerPyung=1e9/34);
+const base = calculateAnalysisResult({...reference, allocateDeficitToMembers:false}).totalRevenue;
+reference.advancedCategories[0].items[0].amount = base + 4163000000;
+const balanced = calculateAnalysisResult(reference);
+assert.equal(balanced.deficitAllocation.remainingDeficit,0);
+assert.ok(balanced.unitPricing.filter(p=>p.tier!=='1st').every(p=>p.additionalContribution===0));
+assert.equal(Math.round(balanced.estimatedPrices.type84),1034000000);
+assert.ok(balanced.deficitAllocation.comparisons.every(r=>r.difference>=400000000));
+reference.advancedCategories[0].items[0].amount = base + 20160000000;
+const limited = calculateAnalysisResult(reference);
+assert.equal(limited.deficitAllocation.remainingDeficit,0);
+assert.equal(limited.deficitAllocation.comparisons[0].difference,400000000);
+assert.ok(limited.deficitAllocation.comparisons.every(r=>r.difference>=400000000));
+assert.ok(Math.abs(limited.unitPricing.reduce((sum,p)=>sum+p.revenueContribution,0)-limited.totalRevenue)<0.001);
+reference.advancedCategories[0].items[0].amount = 358422000000;
+const capped = calculateAnalysisResult(reference);
+assert.ok(capped.deficitAllocation.remainingDeficit > 0);
+assert.ok(capped.deficitAllocation.comparisons.every(r=>Math.round(r.difference)===400000000));
+assert.equal(Math.round(capped.estimatedPrices.type84),1470000000);
+assert.equal(Math.round(capped.totalRevenue + capped.deficitAllocation.remainingDeficit),358422000000);
 const originalInputsJson = JSON.stringify(deficitInputs);
 const deficitResult = calculateAnalysisResult(deficitInputs);
 assert.equal(deficitResult.deficitAllocation.deficit,20160000000);
@@ -238,7 +319,8 @@ for (const allocation of deficitInputs.unitAllocations) {
         assert.equal(pricing.pricePerPyung,13000000);
     } else {
         assert.equal(pricing.basePricePerPyung,allocation.tier==='1st'?45000000:55000000);
-        assert.ok(Math.abs(pricing.additionalContribution - pricing.supplyArea*20160000000/6788)<0.001);
+        const gapAdjustment = allocation.tier === '2nd' ? 400000000 - pricing.supplyArea * 10000000 : 0;
+        assert.ok(Math.abs(pricing.additionalContribution - gapAdjustment - pricing.supplyArea*(20160000000-11350000000)/6788)<0.001);
     }
 }
 assert.ok(Math.abs(additionalSum-20160000000)<0.001);

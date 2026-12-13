@@ -176,29 +176,75 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   const baseRevenue = totalRevenue;
   const deficit = Math.max(0, totalProjectCost - baseRevenue);
   const enabled = inputs.allocateDeficitToMembers ?? true;
-  const eligibleAllocations = inputs.unitAllocations.filter((allocation) =>
-    (allocation.tier === "1st" || allocation.tier === "2nd")
-    && allocation.count > 0
-    && inputs.unitTypes.some((type) => type.id === allocation.unitTypeId && type.category === "APARTMENT" && type.supplyArea > 0));
-  const eligibleIds = new Set(eligibleAllocations.map((allocation) => allocation.id));
-  const memberArea = eligibleAllocations.reduce((sum, allocation) => sum + allocation.count * getUnitArea(allocation.unitTypeId), 0);
-  const memberCount = eligibleAllocations.reduce((sum, allocation) => sum + allocation.count, 0);
-  const additionalPerPyung = enabled && memberArea > 0 ? deficit / memberArea : 0;
-  const allocatedTotal = additionalPerPyung > 0 ? deficit : 0;
+  const scope = inputs.deficitScope === "all" ? "all" : "first";
+  const byId = new Map(calculatedUnitPricing.map(p => [p.allocationId, p]));
+  const members = memberAllocations.flatMap(a => {
+    const type = inputs.unitTypes.find(t => t.id === a.unitTypeId);
+    const price = byId.get(a.id);
+    if (!price || !type || type.category !== "APARTMENT" || type.supplyArea <= 0 || a.count <= 0) return [];
+    return [{ type, price, count: a.count, area: type.supplyArea * a.count, extra: 0, cap: Infinity }];
+  });
+  const eligible = members.filter(m => scope === "all" || m.price.tier === "1st");
+  const memberArea = eligible.reduce((sum, m) => sum + m.area, 0);
+  const memberCount = eligible.reduce((sum, m) => sum + m.count, 0);
+  const gap = inputs.minimumMemberGap ?? 400_000_000;
+  const pairs = members.filter(m => m.price.tier === "1st").map(first => {
+    const seconds = members.filter(m => m.type.id === first.type.id && m.price.tier === "2nd");
+    for (const second of seconds) {
+      const room = second.price.totalPrice - first.price.totalPrice - gap;
+      if (scope === "first") first.cap = Math.min(first.cap, Math.max(0, room));
+      else second.extra = Math.max(second.extra, -room);
+    }
+    return { first, seconds };
+  });
+
+  // In all-member mode, restore any missing gap before spreading the balance.
+  const required = eligible.reduce((sum, m) => sum + m.extra * m.count, 0);
+  const budget = enabled ? deficit : 0;
+  const scale = required > budget ? budget / required : 1;
+  let remaining = Math.max(0, budget - required);
+  // Saturate constrained rows first, redistributing the rest by the selected weight.
+  const weighted = eligible.map(m => ({
+    member: m,
+    weight: inputs.deficitBasis === "equal" ? 1
+      : inputs.deficitBasis === "price" ? m.price.totalPrice : m.type.supplyArea,
+  })).filter(row => row.weight > 0);
+  let weightLeft = weighted.reduce((sum, row) => sum + row.weight * row.member.count, 0);
+  for (const m of eligible) m.extra *= scale;
+  weighted.sort((a, b) => a.member.cap / a.weight - b.member.cap / b.weight);
+  for (const { member: m, weight } of weighted) {
+    const share = Math.min(m.cap, remaining * weight / weightLeft);
+    m.extra += share;
+    remaining = Math.max(0, remaining - share * m.count);
+    weightLeft -= weight * m.count;
+  }
+  const allocatedTotal = budget - (remaining < 0.001 ? 0 : remaining);
+  const additionalPerPyung = memberArea ? allocatedTotal / memberArea : 0;
+  const extras = new Map(eligible.map(m => [m.price.allocationId, m.extra]));
   calculatedUnitPricing.forEach((pricing) => {
     const allocation = inputs.unitAllocations.find((item) => item.id === pricing.allocationId);
     pricing.baseTotalPrice = pricing.totalPrice;
     pricing.basePricePerPyung = pricing.pricePerPyung;
-    pricing.additionalPricePerPyung = eligibleIds.has(pricing.allocationId) ? additionalPerPyung : 0;
-    pricing.additionalContribution = pricing.supplyArea * pricing.additionalPricePerPyung;
+    pricing.additionalContribution = extras.get(pricing.allocationId) ?? 0;
+    pricing.additionalPricePerPyung = pricing.supplyArea > 0 ? pricing.additionalContribution / pricing.supplyArea : 0;
     pricing.totalPrice += pricing.additionalContribution;
     pricing.pricePerPyung += pricing.additionalPricePerPyung;
     pricing.revenueContribution = pricing.totalPrice * (allocation?.count ?? 0);
   });
+  const comparisons = pairs.map(({ first, seconds }) => ({
+    count: first.count,
+    name: first.type.name,
+    is84: first.type.exclusiveAreaM2 === 84 || first.type.name.includes("84"),
+    area: first.type.supplyArea,
+    base: first.price.baseTotalPrice!,
+    extra: first.extra,
+    final: first.price.totalPrice,
+    difference: seconds.length ? Math.min(...seconds.map(m => m.price.totalPrice)) - first.price.totalPrice : null,
+  }));
   totalRevenue = baseRevenue + allocatedTotal;
 
   return {
-    deficitAllocation: { enabled, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },
+    deficitAllocation: { enabled, scope, comparisons, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },
     totalProjectCost,
     costPerPyung,
     estimatedPrices: {

@@ -26,6 +26,7 @@ export default function IncomePage() {
         householdAdminError,
         isHouseholdSaving,
         setDeficitAllocationEnabled,
+        saveContributionPlan,
         isLoaded,
         updateIncomeCategoryTitle,
         updateIncomeCategoryNote,
@@ -78,11 +79,13 @@ export default function IncomePage() {
                     />
                 )}
 
-                <DeficitAllocationPanel
+                {isLoaded && <DeficitAllocationPanel
+                    key={String(isEditMode)}
+                    inputs={inputs}
                     result={result}
                     isEditMode={isEditMode}
-                    onEnabledChange={setDeficitAllocationEnabled}
-                />
+                    onSave={saveContributionPlan}
+                />}
 
                 {/* Income category cards and detail editor */}
                 <IncomeCategorySection
@@ -99,6 +102,7 @@ export default function IncomePage() {
                     isEditMode={isEditMode}
                     deficitAllocation={result.deficitAllocation && {
                         enabled: result.deficitAllocation.enabled,
+                        scope: result.deficitAllocation.scope,
                         onEnabledChange: setDeficitAllocationEnabled,
                     }}
                     onAddMiscIncomeItem={addMiscIncomeItem}

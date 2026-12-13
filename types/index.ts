@@ -7,6 +7,16 @@ export interface ProjectTarget {
 }
 
 
+export interface ContributionPlan {
+  rate: number;
+  premium18: number;
+  premium25: number;
+  gap: number;
+  scope: "first" | "all";
+  basis: "area" | "equal" | "price";
+  enabled: boolean;
+}
+
 export interface AnalysisInputs {
   projectTarget: ProjectTarget;
   addedCosts: {
@@ -30,6 +40,11 @@ export interface AnalysisInputs {
   unitAllocations: UnitAllocation[];
   householdScenarios?: HouseholdScenarios;
   allocateDeficitToMembers?: boolean; // 공급면적 비율로 적자 추가분담금 배분
+  deficitScope?: ContributionPlan["scope"];
+  deficitBasis?: ContributionPlan["basis"];
+  minimumMemberGap?: number;
+  contributionRates?: Pick<ContributionPlan, "rate" | "premium18" | "premium25">;
+  contributionAlternatives?: Partial<Record<"one" | "two", ContributionPlan>>;
 
   // 1차 조합원 초기 분양가 (Initial payment)
   initialPayment: number;
@@ -194,6 +209,8 @@ export interface AnalysisResult {
   totalRevenue?: number;
   deficitAllocation?: {
     enabled: boolean;
+    scope: "first" | "all";
+    comparisons: { count: number; name: string; is84: boolean; area: number; base: number; extra: number; final: number; difference: number | null }[];
     baseRevenue: number;
     deficit: number;
     memberArea: number;

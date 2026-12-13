@@ -170,64 +170,6 @@ function getItemTotal(inputs: AnalysisInputs, categoryId: string, itemId: string
   return item ? calculateCostItemAmount(item, inputs) : 0;
 }
 
-function getAllocationUnitPrice(inputs: AnalysisInputs, allocationId: string) {
-  const allocation = inputs.unitAllocations.find((current) => current.id === allocationId);
-  if (!allocation) {
-    return 0;
-  }
-
-  const unitType = inputs.unitTypes.find((current) => current.id === allocation.unitTypeId);
-  const area = unitType?.supplyArea || 0;
-
-  if (allocation.targetPricePerPyung !== undefined) {
-    return allocation.targetPricePerPyung * area;
-  }
-
-  return allocation.fixedTotalPrice || 0;
-}
-
-function createSimulationBaseInputs(inputs: AnalysisInputs) {
-  const cloned = structuredClone(inputs);
-  // Scenario pricing already solves the required member contribution.
-  cloned.allocateDeficitToMembers = false;
-  const firstTierPrices = new Map<string, number>();
-
-  cloned.unitAllocations.forEach((allocation) => {
-    if (allocation.tier === "1st") {
-      const unitPrice = getAllocationUnitPrice(inputs, allocation.id);
-      if (unitPrice > 0) {
-        firstTierPrices.set(allocation.unitTypeId, unitPrice);
-      }
-    }
-  });
-
-  cloned.unitAllocations = cloned.unitAllocations.map((allocation) => {
-    if (allocation.tier === "1st") {
-      return { ...allocation, fixedTotalPrice: undefined, targetPricePerPyung: undefined };
-    }
-
-    if (allocation.tier === "2nd") {
-      const basePrice = firstTierPrices.get(allocation.unitTypeId) || 0;
-      const unitPrice = getAllocationUnitPrice(inputs, allocation.id);
-      const inferredPremium =
-        allocation.premium !== undefined
-          ? allocation.premium
-          : Math.max(0, unitPrice - basePrice);
-
-      return {
-        ...allocation,
-        premium: inferredPremium,
-        fixedTotalPrice: undefined,
-        targetPricePerPyung: undefined,
-      };
-    }
-
-    return allocation;
-  });
-
-  return cloned;
-}
-
 function upsertFixedCostItem(
   inputs: AnalysisInputs,
   categoryId: string,
@@ -412,7 +354,7 @@ function buildScenarioInputs(
   inputs: AnalysisInputs,
   overrides: Partial<Record<SimulationDriverId, number>>
 ) {
-  const cloned = createSimulationBaseInputs(inputs);
+  const cloned = structuredClone(inputs);
   Object.entries(overrides).forEach(([driverId, value]) => {
     if (value === undefined) {
       return;
@@ -448,16 +390,8 @@ function getPreviewMembers(columns: MemberColumn[]) {
   return columns.filter((column) => column.tier === "1st").slice(0, 3);
 }
 
-function getAnchoredBasePrices(inputs: AnalysisInputs, columns: MemberColumn[]) {
-  const currentPricing = calculateAnalysisResult(inputs).unitPricing;
-  return Object.fromEntries(
-    columns.map((column) => {
-      const allocation = inputs.unitAllocations.find(
-        (item) => item.id === column.allocationId
-      );
-      return [column.allocationId, currentPricing?.find((pricing) => pricing.allocationId === column.allocationId)?.totalPrice ?? (allocation ? getAllocationUnitPrice(inputs, allocation.id) : 0)];
-    })
-  );
+function getMemberPrices(result: ScenarioRow["result"]) {
+  return Object.fromEntries((result.unitPricing ?? []).map(row => [row.allocationId, row.totalPrice]));
 }
 
 function getDisplayValue(rawValue: number, scale: number) {
@@ -564,10 +498,7 @@ export default function SimulationPage() {
 
   const memberColumns = useMemo(() => getMemberColumns(baselineResult), [baselineResult]);
   const previewMembers = useMemo(() => getPreviewMembers(memberColumns), [memberColumns]);
-  const anchoredBasePrices = useMemo(
-    () => getAnchoredBasePrices(inputs, memberColumns),
-    [inputs, memberColumns]
-  );
+  const anchoredBasePrices = useMemo(() => getMemberPrices(baselineResult), [baselineResult]);
 
   const scenarioValues = useMemo(
     () => createScenarioValues(range.min, range.max, range.step),
@@ -581,21 +512,7 @@ export default function SimulationPage() {
         [primaryDriverId]: value,
       });
       const result = calculateAnalysisResult(simulatedInputs);
-      const memberPrices = Object.fromEntries(
-        memberColumns.map((column) => {
-          const scenarioPricing = result.unitPricing?.find(
-            (unitPricing) => unitPricing.allocationId === column.allocationId
-          );
-          const baselinePricing = baselineResult.unitPricing?.find(
-            (unitPricing) => unitPricing.allocationId === column.allocationId
-          );
-          const anchoredBasePrice = anchoredBasePrices[column.allocationId] || baselinePricing?.totalPrice || 0;
-          const delta =
-            (scenarioPricing?.totalPrice || 0) - (baselinePricing?.totalPrice || 0);
-
-          return [column.allocationId, Math.max(0, anchoredBasePrice + delta)];
-        })
-      );
+      const memberPrices = getMemberPrices(result);
 
       return {
         value,
@@ -603,7 +520,7 @@ export default function SimulationPage() {
         memberPrices,
       };
     });
-  }, [anchoredBasePrices, baselineOverrides, baselineResult.unitPricing, inputs, memberColumns, primaryDriverId, scenarioValues]);
+  }, [baselineOverrides, inputs, primaryDriverId, scenarioValues]);
   const savedValueIncluded = scenarioRows.some(
     (row) => row.value === currentDriverValue
   );
@@ -617,22 +534,7 @@ export default function SimulationPage() {
       [primaryDriverId]: currentDriverValue,
     });
     const result = calculateAnalysisResult(simulatedInputs);
-    const memberPrices = Object.fromEntries(
-      memberColumns.map((column) => {
-        const scenarioPricing = result.unitPricing?.find(
-          (unitPricing) => unitPricing.allocationId === column.allocationId
-        );
-        const baselinePricing = baselineResult.unitPricing?.find(
-          (unitPricing) => unitPricing.allocationId === column.allocationId
-        );
-        const anchoredBasePrice =
-          anchoredBasePrices[column.allocationId] || baselinePricing?.totalPrice || 0;
-        const delta =
-          (scenarioPricing?.totalPrice || 0) - (baselinePricing?.totalPrice || 0);
-
-        return [column.allocationId, Math.max(0, anchoredBasePrice + delta)];
-      })
-    );
+    const memberPrices = getMemberPrices(result);
 
     return {
       value: currentDriverValue,
@@ -640,12 +542,9 @@ export default function SimulationPage() {
       memberPrices,
     };
   }, [
-    anchoredBasePrices,
     baselineOverrides,
-    baselineResult.unitPricing,
     currentDriverValue,
     inputs,
-    memberColumns,
     primaryDriverId,
     savedValueIncluded,
   ]);
@@ -922,7 +821,7 @@ export default function SimulationPage() {
                   {formatDriverValue(selectedDriver, simulationBaseValue)}
                 </div>
                 <p className="mt-2 text-xs text-slate-500">
-                  입력 페이지에서 설정한 분담금을 이 시작값 기준 기본 분담금으로 사용합니다.
+                  수입 관리의 기본 분양가와 적자 배분 설정으로 각 구간의 분담금을 계산합니다.
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
                   저장값: {formatDriverValue(selectedDriver, currentDriverValue)}
@@ -1237,16 +1136,18 @@ export default function SimulationPage() {
           </CardContent>
         </Card>
 
+        {!!selectedScenario?.result.deficitAllocation?.remainingDeficit && (
+          <p className="text-sm text-amber-800">선택 구간 잔여 적자 {formatWon(selectedScenario.result.deficitAllocation.remainingDeficit)}</p>
+        )}
         {selectedScenario && (
           <div className="grid gap-4 md:grid-cols-4">
             {previewMembers.map((column) => {
               const basePrice = baseFirstTierPrices[column.allocationId] || 0;
               const simulatedPrice =
                 selectedScenario.memberPrices[column.allocationId] || 0;
-              const additionalContribution = Math.max(
-                0,
-                simulatedPrice - inputs.initialPayment
-              );
+              const additionalContribution = selectedScenario.result.unitPricing?.find(
+                row => row.allocationId === column.allocationId
+              )?.additionalContribution ?? 0;
               const deltaPrice = simulatedPrice - basePrice;
 
               return (
@@ -1265,7 +1166,7 @@ export default function SimulationPage() {
                       {formatWon(simulatedPrice)}
                     </div>
                     <div className="text-sm text-slate-600">
-                      초기 분양가 {formatWon(inputs.initialPayment)} 제외 추가 분담금{" "}
+                      적자 추가분담금{" "}
                       {formatWon(additionalContribution)}
                     </div>
                     <div

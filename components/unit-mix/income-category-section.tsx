@@ -28,7 +28,7 @@ interface IncomeCategorySectionProps {
     unitPricing?: AnalysisResult["unitPricing"];
     onUpdateAllocation: (id: string, field: keyof UnitAllocation, value: number | string) => void;
     isEditMode?: boolean;
-    deficitAllocation?: { enabled: boolean; onEnabledChange: (enabled: boolean) => void };
+    deficitAllocation?: { enabled: boolean; scope: "first" | "all"; onEnabledChange: (enabled: boolean) => void };
     summaryContent?: ReactNode;
     incomeCategoryMetadata?: IncomeCategoryMetadata[];
     onUpdateCategoryTitle?: (id: string, title: string) => void;
@@ -501,7 +501,7 @@ export function IncomeCategorySection({
                         {deficitAllocation && (selectedCategory.id === "member1" || selectedCategory.id === "member2") && (
                             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
                                 <DeficitAllocationSwitch {...deficitAllocation} isEditMode={isEditMode} />
-                                <span className="text-xs text-slate-500">{deficitAllocation.enabled ? "1·2차 조합원에 적용 중" : "기본 단가로 계산 중"}</span>
+                                <span className="text-xs text-slate-500">{deficitAllocation.enabled ? (deficitAllocation.scope === "first" ? "1차 조합원만 배분" : "1·2차 조합원 배분") : "기본 단가로 계산 중"}</span>
                             </div>
                         )}
                     </div>

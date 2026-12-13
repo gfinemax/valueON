@@ -1,5 +1,5 @@
 import type { AnalysisInputs, HouseholdScenario, HouseholdScenarioAction, HouseholdScenarios, HouseholdTargets, MemberTier, UnitAllocation, UnitType } from "@/types";
-import { defaultValues } from "@/constants/defaultValues";
+import { defaultValues, firstMemberRate, secondMemberRate } from "@/constants/defaultValues";
 
 const isResidential = (type: UnitType) => type.category === "APARTMENT" || type.category === "RENTAL";
 
@@ -257,8 +257,13 @@ export function applyHouseholdScenario(inputs: AnalysisInputs, plan: HouseholdSc
     }));
     const allocations = plan.unitAllocations.map((allocation) => {
         const current = currentAllocations.get(allocation.id);
-        if (plan.usePresetPrices && defaultValues.unitAllocations.some((preset) => preset.id === allocation.id)) {
-            return { ...allocation, note: current?.note ?? allocation.note };
+        const preset = plan.usePresetPrices && defaultValues.unitAllocations.find(row => row.id === allocation.id);
+        if (preset) {
+            const rates = inputs.contributionRates;
+            const targetPricePerPyung = rates && allocation.tier === "1st"
+                ? firstMemberRate(allocation.unitTypeId, rates.rate, { 18: rates.premium18, 25: rates.premium25 })
+                : preset.targetPricePerPyung;
+            return { ...allocation, targetPricePerPyung, note: current?.note ?? allocation.note };
         }
         return { ...allocation, ...current, count: allocation.count };
     });
@@ -297,7 +302,7 @@ function createHouseholdAllocation(allocations: UnitAllocation[], unitTypeId: st
     for (let suffix = 2; allocations.some((row) => row.id === id); suffix++) id = `${baseId}-${suffix}`;
     return {
         id, unitTypeId, tier, count,
-        targetPricePerPyung: tier === "1st" ? 45000000 : tier === "2nd" ? 55000000 : 13000000,
+        targetPricePerPyung: tier === "1st" ? firstMemberRate(unitTypeId) : tier === "2nd" ? secondMemberRate(unitTypeId) : 13000000,
     };
 }
 

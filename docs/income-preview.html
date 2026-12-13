@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ValueOn · 조합원 분담금 미리보기</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#172437;font:14px/1.5 "Malgun Gothic",sans-serif;letter-spacing:-.035em;--green:#007d60;--line:#dfe6eb;--muted:#596a7c}
+aside{background:#111c2c;color:#b5c1d0;width:182px;position:fixed;inset:0 auto 0 0;padding:28px 13px}
+aside strong{display:block;font:750 25px Arial;color:white;letter-spacing:-1px;margin:0 10px 40px}strong em{font-style:normal;color:#aeef51}
+aside div{display:flex;gap:13px;align-items:center;padding:14px;margin:6px 0;border-radius:10px;font-weight:bold}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+aside .current{background:#243c3a;color:#b5fa6b}aside footer{position:absolute;bottom:25px;padding:10px;font-size:12px}
+main{margin-left:182px;padding:26px 34px 34px;max-width:1540px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:27px;letter-spacing:-1.3px}h2{font-size:17px;letter-spacing:-.7px}small,p{font-size:13px;color:var(--muted)}header p{margin-top:4px}
+button,select,input{font:inherit;color:inherit;border:1px solid #ced9df;background:white;border-radius:8px;padding:9px 13px;min-width:0}button,select{cursor:pointer;font-weight:bold}button:hover{background:#ebf5f0}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #1aa483}button.active{background:#103d37;color:white;border-color:#103d37}button.reset{border:0;background:transparent;color:var(--green);padding:4px}
+nav{display:flex;gap:6px}.badge{display:inline-block;vertical-align:middle;color:#306458;background:#dff2e8;font-size:12px;letter-spacing:0;border-radius:6px;padding:4px 9px;margin-left:8px}
+section{background:white;border:1px solid var(--line);border-radius:16px;padding:21px 24px;box-shadow:0 2px 4px #18263804}
+.summary{background:#14283a;color:white;border:0;margin:20px 0;padding:23px 26px}.summary small{color:#bdcdd9}.metrics{display:grid;grid-template-columns:repeat(5,1fr);margin:0 0 20px}.metrics div{border-left:1px solid #ffffff24;padding-left:22px}.metrics div:first-child{border:0;padding-left:0}
+.metrics b{display:block;font:700 26px/1.4 Arial;letter-spacing:-.9px;margin-top:5px}.metrics b:after{content:"억";font:normal 15px "Malgun Gothic";margin-left:5px}.metrics div:nth-child(4){color:#90ebc6}.metrics div:last-child{color:#ffd196}
+.track{height:9px;display:flex;overflow:hidden;border-radius:8px;background:#fec385;margin-bottom:11px}.track i{background:#729ac8}.track i+i{background:#52d6ab}i{display:inline-block}.legend{display:flex;gap:20px;flex-wrap:wrap;font-size:12px;color:#d3dfea}.legend span:before{content:"";width:9px;height:9px;display:inline-block;border-radius:3px;background:#729ac8;margin-right:6px}.legend span:nth-child(2):before{background:#52d6ab}.legend span:last-child:before{background:#fec385}
+.layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px}.settings{padding:21px}.settings label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:13px;font-weight:600;font-size:13px}
+.field{position:relative}.field input{width:135px;padding:8px 47px 8px 4px;text-align:right;font:bold 16px/1.4 Arial;background:#fbfcfd}.field span{position:absolute;right:11px;top:10px;color:var(--muted);font-size:13px;font-weight:normal}
+hr{border:0;border-top:1px solid var(--line);margin:17px 0}.weights{display:flex;gap:8px}.weights label{display:block;flex:1;margin-top:9px}.weights .field{display:block;margin-top:6px}.weights input{width:100%;padding-right:26px;color:var(--green)}.weights label:last-child input{color:var(--muted);background:#eff3f6}
+select{font-size:13px;width:135px;padding:10px 5px}.hint{background:#f2f7f6;border-radius:8px;margin-top:17px;padding:11px;color:#45645c;font-size:12px;line-height:1.7}
+.right{display:grid;gap:18px;min-width:0;grid-template-columns:minmax(0,1fr)}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;margin-top:18px;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}th,td{padding:14px 9px;border-bottom:1px solid #e7edf0}th{font-size:12px;background:#f5f7fa;color:#506174}th:first-child,td:first-child{text-align:left}td{font:600 15px Arial}td:first-child{font:700 14px "Malgun Gothic"}td:nth-child(5){color:var(--green)}td:nth-child(6){background:#effaf6;color:#006951}td:last-child{color:#865717}.note{margin-top:15px;background:#fff6e8;color:#86510b;padding:12px 14px;border-radius:9px;font-size:13px}.note.ok{background:#eaf8f2;color:#086a4d}
+.barline{display:grid;grid-template-columns:55px 1fr 98px;align-items:center;gap:12px;margin-top:16px;font-size:13px}.barline>div{display:flex;height:23px;background:#f1f5f7;border-radius:5px;overflow:hidden}.barline i{background:#a3bbd8}.barline i+i{background:#139a78}.barline b:last-child{text-align:right}.light{color:#536373}.light span:first-child:before{background:#a3bbd8}.light span:last-child:before{background:#139a78}
+.bottom{margin-top:16px;font-size:12px;color:#667789}
+@media(max-width:1200px){aside{display:none}main{margin:0;padding:20px}.metrics b{font-size:22px}.layout{grid-template-columns:272px minmax(0,1fr)}}
+@media(max-width:950px){.layout{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr;gap:14px}.metrics div{padding:0;border:0}.metrics div:last-child{grid-column:1/-1}.settings .field input,select{width:100%}.settings label>.field,select{width:53%}.weights label>.field{width:100%}main{padding:13px}section,.summary{padding:16px}.legend{gap:10px}nav button{padding:8px 12px}h1{font-size:24px}}
+</style>
+<aside><strong>Value<em>On</em></strong>
+<div><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>대시보드</div>
+<div class="current"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M5 12h1m12 0h1"/></svg>수입 관리</div>
+<div><svg viewBox="0 0 24 24"><path d="M20 8H5a2 2 0 0 1 0-4h13v4M3 6v12q0 2 2 2h15V8m1 4h-6v4h6z"/></svg>지출 관리</div>
+<div><svg viewBox="0 0 24 24"><path d="M2 8l10-5 10 5H2zm3 3v7m7-7v7m7-7v7M2 21h20"/></svg>자금계획</div>
+<div><svg viewBox="0 0 24 24"><path d="M3 6h5m4 0h9M3 18h10m4 0h4"/><circle cx="10" cy="6" r="2"/><circle cx="15" cy="18" r="2"/></svg>시뮬레이션</div>
+<footer>ValueOn · 화면 시안</footer></aside>
+<main>
+<header><div><h1>조합원 분담금 <span class="badge">미리보기</span></h1><p>수입 관리　/　1차 150세대 · 2차 94세대 · 공공임대 18세대</p></div>
+<nav><button>기본안</button><button>대안 1</button><button>대안 2</button></nav></header>
+<section class="summary" aria-live="polite">
+<div class="metrics" id="metrics"></div>
+<div class="track"><i id="baseBar"></i><i id="extraBar"></i></div>
+<div class="row"><div class="legend"><span>기본 수입</span><span>추가분담금</span><span>잔여 부족금</span></div><small id="coverage"></small></div>
+</section>
+<div class="layout">
+<section class="settings"><div class="row"><h2>분담금 설정</h2><button class="reset" id="reset">초기화 ↺</button></div>
+<label>총사업비 <span class="field"><input id="cost" type="number" min="0" step=".01"><span>억원</span></span></label>
+<label>기준 평당가 <span class="field"><input id="rate" type="number" min="0" step="50"><span>만원</span></span></label>
+<hr><b>평형별 가중치</b>
+<div class="weights"><label>18평형<span class="field"><input id="w18" type="number" min="0"><span>%</span></span></label><label>25평형<span class="field"><input id="w25" type="number" min="0"><span>%</span></span></label><label>34평형<span class="field"><input value="0" disabled><span>%</span></span></label></div>
+<hr>
+<label>최소 차액 <span class="field"><input id="gap" type="number" min="0" step=".1"><span>억원</span></span></label>
+<label>배분 대상<select id="scope"><option value="first">1차 조합원만</option><option value="all">전체 조합원</option></select></label>
+<label>배분 방식<select id="basis"><option value="area">공급면적 비례</option><option value="equal">세대별 균등</option><option value="price">분담금 비례</option></select></label>
+<p class="hint">2차 기본가는 18평 10.102억, 25평 13.75억, 34평 18.7억 원입니다. 1차만 배분할 때는 2차 가격을 유지합니다.</p>
+</section>
+<div class="right">
+<section><div class="row"><h2>평형별 1차 분담금</h2><small>세대당 · 단위 만원</small></div>
+<div class="scroll"><table><thead><tr><th>평형</th><th>세대수</th><th>평당가</th><th>기준 분담금</th><th>추가분담금</th><th>최종 분담금</th><th>2차와 차액</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="note" id="notice"></div></section>
+<section><div class="row"><h2>최종 분담금 구성</h2><div class="legend light"><span>기준 분담금</span><span>추가분담금</span></div></div><div id="bars"></div></section>
+</div></div>
+<div class="row bottom"><span>예시 사업비로 계산한 시안입니다. 변경값은 이 창에서만 유지됩니다.</span><span>공공임대 수입 65.52억 원 포함 · 표시 금액은 반올림</span></div>
+</main>
+<script>
+const $=id=>document.getElementById(id),fmt=(n,d=0)=>n.toLocaleString('ko-KR',{maximumFractionDigits:d,minimumFractionDigits:d});
+const base={cost:3584.22,rate:3000,w18:13,w25:7,gap:4,scope:'first',basis:'area'};
+const initial=[base,{...base,scope:'all'},{...base,rate:3200,w18:10,w25:5,scope:'all'}];
+const plans=initial.map(p=>({...p}));let active=0;
+function show(i){
+ active=i;document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('active',i===j));
+ for(const k in base)$(k).value=plans[i][k];draw();
+}
+function draw(){
+ const p=plans[active],all=p.scope==='all',gap=p.gap*10000,cost=p.cost*10000;
+ const rows=[[18,13,7,101020,p.w18],[25,81,51,137500,p.w25],[34,56,36,187000,0]].map(([a,n,m,s,w])=>{
+ const r=p.rate*(1+w/100),b=r*a;return {a,n,m,s,r,b,x:0,y:0}});
+ const sum=f=>rows.reduce((t,v)=>t+f(v),0);
+ const income=655200+sum(v=>v.n*v.b+v.m*v.s),need=Math.max(0,cost-income);
+ let left=need;
+ if(all){
+ const repair=sum(v=>v.m*Math.max(0,v.b+gap-v.s));
+ for(const v of rows)v.y=Math.max(0,v.b+gap-v.s)*(repair?Math.min(1,left/repair):0);
+ left=Math.max(0,left-repair);
+ }
+ const pool=[];
+ for(const v of rows){
+ const weight=p.basis==='area'?v.a:p.basis==='equal'?1:v.b;
+ if(weight>0)pool.push({v,key:'x',count:v.n,weight,cap:all?Infinity:Math.max(0,v.s-gap-v.b)});
+ if(all)pool.push({v,key:'y',count:v.m,weight,cap:Infinity});
+ }
+ let total=pool.reduce((t,q)=>t+q.weight*q.count,0);
+ for(const q of pool.sort((a,b)=>a.cap/a.weight-b.cap/b.weight)){
+ const add=Math.min(q.cap,left*q.weight/total);q.v[q.key]+=add;left=Math.max(0,left-add*q.count);total-=q.count*q.weight;
+ }
+ const extra=need-left,ratio=cost?Math.min(1,(income+extra)/cost):1;
+ $('metrics').innerHTML=[['총사업비',cost],['기본 수입',income],['필요 추가분담금',need],['실제 반영액',extra],['잔여 부족금',left]].map(([t,n])=>'<div><small>'+t+'</small><b>'+fmt(n/10000,2)+'</b></div>').join('');
+ $('baseBar').style.width=(cost?Math.min(1,income/cost)*100:100)+'%';$('extraBar').style.width=(cost?extra/cost*100:0)+'%';
+ $('coverage').textContent='사업비 충당률 '+fmt(ratio*100,1)+'%';
+ $('rows').innerHTML=rows.map(v=>'<tr><td>'+v.a+'평</td>'+[v.n,v.r,v.b,v.x,v.b+v.x,v.s+v.y-v.b-v.x].map(n=>'<td>'+fmt(n)+'</td>').join('')+'</tr>').join('');
+ const max=Math.max(1,...rows.map(v=>v.b+v.x));
+ $('bars').innerHTML=rows.map(v=>'<div class="barline"><b>'+v.a+'평</b><div><i style="width:'+v.b/max*100+'%"></i><i style="width:'+v.x/max*100+'%"></i></div><b>'+fmt((v.b+v.x)/10000,3)+'억 원</b></div>').join('');
+ const bad=rows.filter(v=>v.s+v.y-v.b-v.x<gap-.001).map(v=>v.a+'평');
+ $('notice').className='note'+(bad.length||left>.01?'':' ok');
+ $('notice').textContent=(bad.length?bad.join(', ')+'은 최소 차액 미달입니다. ':'')+(left>.01?'최소 차액 '+p.gap+'억 원을 유지하면 '+fmt(left/10000,2)+'억 원이 부족합니다.':all?'전체 배분액 중 1차 '+fmt(sum(v=>v.x*v.n)/10000,2)+'억 원 · 2차 '+fmt(sum(v=>v.y*v.m)/10000,2)+'억 원':'총사업비를 모두 충당했습니다.');
+}
+for(const k in base)$(k).oninput=e=>{plans[active][k]=typeof base[k]==='number'?Math.max(0,+e.target.value):e.target.value;draw()};
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>show(i));$('reset').onclick=()=>{plans[active]={...initial[active]};show(active)};show(0);
+</script></html>

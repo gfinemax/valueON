@@ -1,15 +1,13 @@
 "use client";
 
-import { useId } from "react";
-import { AnalysisResult } from "@/types";
+import { useId, useState } from "react";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
-import { formatKoreanCurrency, formatKrwEok, formatKrwMan } from "@/utils/currency";
-
-interface DeficitAllocationPanelProps {
-    result: AnalysisResult;
-    isEditMode: boolean;
-    onEnabledChange: (enabled: boolean) => void;
-}
+import { calculateAnalysisResult } from "@/lib/analysis";
+import { applyContributionPlan, currentContributionPlan } from "@/lib/contribution-plan";
+import { formatKoreanCurrency, formatKrwEok } from "@/utils/currency";
+import type { AnalysisInputs, AnalysisResult, ContributionPlan } from "@/types";
+import s from "./contribution.module.css";
 
 export function DeficitAllocationSwitch({ enabled, isEditMode, onEnabledChange }: {
     enabled: boolean;
@@ -25,32 +23,182 @@ export function DeficitAllocationSwitch({ enabled, isEditMode, onEnabledChange }
     );
 }
 
-export function DeficitAllocationPanel({ result, isEditMode, onEnabledChange }: DeficitAllocationPanelProps) {
-    const allocation = result.deficitAllocation;
-    if (!allocation) return null;
-    return (
-        <section className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h2 className="font-bold text-slate-900">적자 분담금 배분</h2>
-                    <p className="mt-1 text-xs text-slate-600">1·2차 조합원 {allocation.memberCount}세대 · 공급면적 {allocation.memberArea.toLocaleString("ko-KR")}평 기준으로 배분합니다. 공공임대 건축비는 유지합니다.</p>
+type Slot = "current" | "one" | "two";
+const slots = { current: "현재안", one: "대안 1", two: "대안 2" } as const;
+const man = (amount: number) => Math.round(amount / 10000).toLocaleString("ko-KR");
+type Props = {
+    inputs: AnalysisInputs;
+    result: AnalysisResult;
+    isEditMode: boolean;
+    onSave: (plan: ContributionPlan, slot?: "one" | "two", reprice?: boolean) => void;
+};
+
+function NumberField({ label, value, unit, change, step = 1, min = 0 }: {
+    label: string; value: number; unit: string; change: (n: number) => void; step?: number; min?: number;
+}) {
+    return <label>{label}<span className={s.input}>
+        <input type="number" inputMode="decimal" step={step} min={min}
+            value={Number.isFinite(value) ? value : ""}
+            onChange={e => change(e.currentTarget.valueAsNumber)} />
+        <span>{unit}</span>
+    </span></label>;
+}
+
+// Only combine types if a household would see exactly the same amounts.
+function groupComparisons(rows: NonNullable<AnalysisResult["deficitAllocation"]>["comparisons"]) {
+    const groups = new Map<string, typeof rows[number]>();
+    for (const row of rows) {
+        const key = [row.area, row.base, row.extra, row.difference].join("/");
+        const previous = groups.get(key);
+        groups.set(key, previous
+            ? { ...row, count: previous.count + row.count, name: row.area + "평" }
+            : { ...row });
+    }
+    return Array.from(groups.values());
+}
+
+export function DeficitAllocationPanel({ inputs, result, isEditMode, onSave }: Props) {
+    const [slot, setSlot] = useState<Slot>("current");
+    const [drafts, setDrafts] = useState<Partial<Record<Slot, ContributionPlan>>>({});
+    const [message, setMessage] = useState("");
+    const current = currentContributionPlan(inputs);
+    const saved = slot === "current" ? current : inputs.contributionAlternatives?.[slot];
+    const plan = drafts[slot] ?? saved ?? current;
+    const dirty = !!drafts[slot];
+    const preview = dirty || slot !== "current";
+    const reprice = (slot !== "current" && (!!saved || dirty)) || plan.rate !== current.rate ||
+        plan.premium18 !== current.premium18 || plan.premium25 !== current.premium25;
+    const valid = plan.rate > 0 && [plan.rate, plan.gap, plan.premium18, plan.premium25]
+        .every(n => Number.isFinite(n) && n >= 0) &&
+        Number.isSafeInteger(Math.round(plan.gap)) &&
+        plan.rate * (1 + Math.max(plan.premium18, plan.premium25) / 100) < Number.MAX_SAFE_INTEGER / 10000;
+    const display = preview && valid ? calculateAnalysisResult(applyContributionPlan(inputs, plan, reprice)) : result;
+    const a = display.deficitAllocation;
+    if (!a) return null;
+    const gap = valid ? plan.gap : current.gap;
+    const cost = display.totalProjectCost;
+    const percent = (v: number) => cost > 0 ? Math.max(0, Math.min(100, v / cost * 100)) : 0;
+    const rows = groupComparisons(a.comparisons);
+    const type84 = a.comparisons.find(row => row.is84);
+    const max = Math.max(1, ...rows.map(row => row.final));
+    const secondExtra = a.allocatedTotal - a.comparisons.reduce((sum, row) => sum + row.extra * row.count, 0);
+    const violations = rows.filter(row => row.difference !== null && Math.round(row.difference) < gap);
+    const update = (patch: Partial<ContributionPlan>) => {
+        setMessage("");
+        setDrafts(prev => ({ ...prev, [slot]: { ...plan, ...patch } }));
+    };
+    function save(apply: boolean) {
+        if (!isEditMode || !valid) return;
+        if (!apply && slot !== "current") {
+            onSave(plan, slot);
+            setDrafts(prev => ({ ...prev, [slot]: undefined }));
+            setMessage(slots[slot] + " 설정을 저장했습니다.");
+        } else {
+            onSave(plan, undefined, reprice);
+            setDrafts(prev => ({ ...prev, current: undefined, [slot]: undefined }));
+            setSlot("current");
+            setMessage("현재 수입에 반영했습니다.");
+        }
+    }
+    return <section className={s.panel} aria-label="조합원 분담금">
+        <div className={s.row}>
+            <h2>조합원 분담금 {preview && <small>미리보기</small>}</h2>
+            <div className={s.tabs}>{(Object.keys(slots) as Slot[]).map(id =>
+                <button key={id} type="button" aria-pressed={slot === id}
+                    onClick={() => { setSlot(id); setMessage(""); }}>
+                    {slots[id]}{drafts[id] ? " *" : ""}
+                </button>)}</div>
+        </div>
+        <div className={s.summary} aria-live="polite">
+            <div className={s.metrics}>{([
+                ["총사업비", cost], ["기본 수입", a.baseRevenue], ["필요 추가분담금", a.deficit],
+                ["실제 반영액", a.allocatedTotal], ["잔여 부족금", a.remainingDeficit],
+            ] as const).map(([label, amount]) =>
+                <div key={label} title={formatKoreanCurrency(Math.round(amount)) + "원"}>
+                    {label}<strong>{formatKrwEok(amount, 2)}</strong>
+                </div>)}</div>
+            {cost > 0 && <>
+                <div className={s.track}>
+                    <i style={{ width: percent(a.baseRevenue) + "%" }} />
+                    <i style={{ width: percent(a.allocatedTotal) + "%" }} />
                 </div>
-                <DeficitAllocationSwitch enabled={allocation.enabled} isEditMode={isEditMode} onEnabledChange={onEnabledChange} />
+                <div className={s.row}>
+                    <div className={s.legend}><span>기본 수입</span><span>추가분담금</span><span>잔여 부족금</span></div>
+                    <span>사업비 충당률 {percent(display.totalRevenue ?? 0).toFixed(1)}%</span>
+                </div>
+            </>}
+        </div>
+        <div className={s.layout}>
+            <details className={s.settings} open>
+                <summary><SlidersHorizontal size={17} />분담금 설정<ChevronDown size={18} /></summary>
+                <fieldset disabled={!isEditMode}>
+                    <div className={s.row}><span>총사업비 · 지출 연동</span><b>{formatKrwEok(cost, 2)}</b></div>
+                    <NumberField label="기준 평당가" value={Number((plan.rate / 10000).toFixed(5))} unit="만원" step={50} min={1}
+                        change={v => update({ rate: Math.round(v * 10000) })} />
+                    {type84 && <NumberField label={type84.area + "평 기준가"} unit="억원" step={0.1} min={0.0001}
+                        value={Number((plan.rate * type84.area / 1e8).toFixed(6))}
+                        change={value => update({ rate: value * 1e8 / type84.area })} />}
+                    <hr />
+                    <b>평형별 가중치</b>
+                    <div className={s.weights}>
+                        <NumberField label="18평형" unit="%" value={plan.premium18} change={v => update({ premium18: v })} />
+                        <NumberField label="25평형" unit="%" value={plan.premium25} change={v => update({ premium25: v })} />
+                        <label>34평형<span className={s.input}><input disabled value="0" readOnly /><span>%</span></span></label>
+                    </div>
+                    <hr />
+                    <DeficitAllocationSwitch enabled={plan.enabled} isEditMode={isEditMode} onEnabledChange={enabled => update({ enabled })} />
+                    <NumberField label="최소 차액" value={plan.gap / 1e8} unit="억원" step={0.1}
+                        change={v => update({ gap: Math.round(v * 1e8) })} />
+                    <label>배분 대상<select value={plan.scope} onChange={e => update({ scope: e.target.value as ContributionPlan["scope"] })}>
+                        <option value="first">1차 조합원만</option><option value="all">전체 조합원</option>
+                    </select></label>
+                    <label>배분 방식<select value={plan.basis} onChange={e => update({ basis: e.target.value as ContributionPlan["basis"] })}>
+                        <option value="area">공급면적 비례</option><option value="equal">세대별 균등</option><option value="price">기준 분담금 비례</option>
+                    </select></label>
+                </fieldset>
+                <p>{!isEditMode ? "편집 모드에서 변경할 수 있습니다." : !valid ? "평당가는 0보다 크게, 나머지는 0 이상으로 입력하세요. 현재안 결과를 표시합니다." :
+                    preview ? "적용 전에는 기존 수입이 유지됩니다. " + (reprice ? "적용 시 1차 개별 단가를 가중치 기준으로 교체합니다." : "개별 단가는 유지됩니다.") : "값을 바꾸면 결과를 먼저 확인할 수 있습니다."}</p>
+                {slot !== "current" && !saved && <p>저장 전인 대안입니다. 현재안의 설정을 기준으로 시작합니다.</p>}
+                {isEditMode && preview && <div className={s.actions}>
+                    <button onClick={() => { setDrafts(prev => ({ ...prev, [slot]: undefined })); setMessage(""); }}>변경 취소</button>
+                    {slot !== "current" && <button disabled={!valid} onClick={() => save(false)}>대안 저장</button>}
+                    <button disabled={!valid} onClick={() => save(true)}>현재 수입에 적용</button>
+                </div>}
+                {message && <p role="status">{message}</p>}
+            </details>
+            <div className={s.results}>
+                <article>
+                    <div className={s.row}><h3>평형별 1차 분담금</h3><small>세대당 · 단위 만원</small></div>
+                    <div className={s.scroll}>
+                        <table><thead><tr>{["평형", "세대수", "평당가", "기준 분담금", "추가분담금", "최종 분담금", "2차와 차액"].map(label =>
+                            <th key={label}>{label}</th>)}</tr></thead>
+                            <tbody>{rows.map((row, i) => <tr key={i}>
+                                <th>{row.name.endsWith("평") ? row.name : row.name + " · " + row.area + "평"}</th><td>{row.count}</td>
+                                {[row.base / row.area, row.base, row.extra, row.final].map((value, j) =>
+                                    <td key={j} title={formatKoreanCurrency(Math.round(value)) + "원"}>{man(value)}</td>)}
+                                <td className={violations.includes(row) ? s.error : ""}>{row.difference === null ? "—" : man(row.difference)}</td>
+                            </tr>)}</tbody>
+                        </table>
+                    </div>
+                    {!a.comparisons.length && <p>배정된 1차 조합원이 없습니다.</p>}
+                    {!!violations.length && <p className={s.error}>{violations.map(row => row.name).join(", ")}의 차액이 {formatKrwEok(gap, 4)} 미만입니다. 기본 단가를 확인하세요.</p>}
+                    {a.scope === "all" && a.enabled && <p>1차 추가분담금 {formatKrwEok(a.allocatedTotal - secondExtra, 2)} · 2차 추가분담금 {formatKrwEok(Math.max(0, secondExtra), 2)}</p>}
+                    <div className={a.remainingDeficit > 0 ? s.warning : s.ok}>
+                        {!a.enabled ? "자동 배분이 꺼져 있어 기본 수입만 반영합니다." :
+                            !a.memberCount ? "배분 대상 세대수와 공급면적을 확인하세요." :
+                            a.remainingDeficit > 0 ? "배분 후 " + formatKoreanCurrency(Math.round(a.remainingDeficit)) + "원이 부족합니다. 최소 차액과 배분 대상을 확인하세요." :
+                            a.deficit === 0 ? "기본 수입으로 총사업비를 충당합니다." : a.memberCount + "세대에 배분해 총사업비를 충당합니다."}
+                    </div>
+                </article>
+                <article>
+                    <div className={s.row}><h3>1차 최종 분담금 구성</h3><div className={s.legend}><span>기준 분담금</span><span>추가분담금</span></div></div>
+                    {rows.map((row, i) => <div className={s.bar} key={i}>
+                        <b>{row.name}</b>
+                        <div className={s.track}><i style={{ width: row.base / max * 100 + "%" }} /><i style={{ width: row.extra / max * 100 + "%" }} /></div>
+                        <b>{formatKrwEok(row.final, 4)}</b>
+                    </div>)}
+                </article>
             </div>
-            <dl className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {[
-                    ["배분 전 적자", formatKrwEok(allocation.deficit)],
-                    ["추가분담금 / 평", formatKrwMan(allocation.additionalPerPyung)],
-                    ["추가분담금 총액", formatKrwEok(allocation.allocatedTotal)],
-                    ["배분 후 잔여 적자", formatKrwEok(allocation.remainingDeficit)],
-                ].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-base font-bold" title={value}>{value}</dd></div>)}
-            </dl>
-            {allocation.enabled && allocation.deficit > 0 && allocation.memberArea === 0 && <p role="status" className="mt-3 text-sm text-red-700">배분할 조합원 세대수와 공급면적을 입력해주세요.</p>}
-            <p className="mt-3 text-xs text-slate-500">
-                {allocation.enabled
-                    ? "편집 모드에서 적자 자동 배분을 끄면 기본 분담금만 확인할 수 있습니다."
-                    : `입력한 기본 단가로 분담금을 계산합니다. 배분하지 않은 적자는 ${formatKoreanCurrency(allocation.remainingDeficit)}원입니다.`}
-            </p>
-        </section>
-    );
+        </div>
+    </section>;
 }

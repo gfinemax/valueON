@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { AnalysisInputs, CostCategory, CostItem, FundingCategory, FundingPlanItem, HouseholdScenarioAction, MemberTier, UnitAllocation, UnitType } from "@/types";
 import { applyHouseholdPresetToInputs, snapshotHouseholds, updateHouseholdScenario } from "@/lib/household-allocation";
+import { applyContributionPlan } from "@/lib/contribution-plan";
+import type { ContributionPlan } from "@/types";
 import { defaultValues } from "@/constants/defaultValues";
 import { calculateAnalysisResult } from "@/lib/analysis";
 import { recommendCalculationBasis } from "@/utils/calculation-basis";
@@ -9,7 +11,7 @@ import { getSupabaseConfig, getSupabaseHeaders, householdAdminRequest, Household
 
 const STORAGE_KEY = "valueon-calculator-data-v11";
 const LEGACY_STORAGE_KEYS = ["valueon-calculator-data-v9", "valueon-calculator-data-v10"];
-const PERSISTED_DATA_VERSION = 11;
+const PERSISTED_DATA_VERSION = 14;
 type HouseholdAdminSession = { token: string; expiresAt: number };
 
 type PersistedCalculatorData = {
@@ -37,9 +39,30 @@ function parsePersistedInputs(raw: string | null): PersistedCalculatorData | nul
 }
 
 function normalizePersistedData(saved: PersistedCalculatorData) {
-    return saved.version === PERSISTED_DATA_VERSION
-        ? normalizeInputs(saved.inputs ?? {}, { preserveSavedDefaultItemBasis: true })
-        : normalizeInputs(saved.inputs ?? {});
+    const inputs = normalizeInputs(saved.inputs ?? {}, { preserveSavedDefaultItemBasis: (saved.version ?? 0) >= 11 });
+    const version = saved.version ?? 0;
+    if (version >= 14) return inputs;
+
+    // Upgrade the previous preset once, preserving prices entered for individual types.
+    const presets = new Map(defaultValues.unitAllocations.map(a => [a.id, a]));
+    return {
+        ...inputs,
+        unitAllocations: inputs.unitAllocations.map(a => {
+            const preset = presets.get(a.id);
+            if (!preset || preset.tier !== a.tier || preset.unitTypeId !== a.unitTypeId) return a;
+            const previousFirst = a.tier === "1st" && (
+                (version < 12 && a.targetPricePerPyung === 45_000_000) ||
+                (version < 13 && a.targetPricePerPyung === 30_000_000) ||
+                (version === 13 && a.unitTypeId === "unit-49a" && a.targetPricePerPyung === 33_000_000) ||
+                (version === 13 && a.unitTypeId.startsWith("unit-59") && a.targetPricePerPyung === 31_500_000)
+            );
+            const previousSecond = a.tier === "2nd" && a.unitTypeId === "unit-49a" && (
+                (version < 13 && a.targetPricePerPyung === 55_000_000) ||
+                (version === 13 && a.targetPricePerPyung === 994_000_000 / 18)
+            );
+            return previousFirst || previousSecond ? { ...a, targetPricePerPyung: preset.targetPricePerPyung } : a;
+        }),
+    };
 }
 
 async function loadRemoteData(): Promise<PersistedCalculatorData | null | "not-found"> {
@@ -632,6 +655,10 @@ export function useCalculator() {
 
     const setDeficitAllocationEnabled = (enabled: boolean) =>
         setInputs((prev) => ({ ...prev, allocateDeficitToMembers: enabled }));
+    const saveContributionPlan = (plan: ContributionPlan, slot?: "one" | "two", reprice = false) =>
+        setInputs(prev => slot
+            ? { ...prev, contributionAlternatives: { ...prev.contributionAlternatives, [slot]: plan } }
+            : applyContributionPlan(prev, plan, reprice));
 
     const changeHouseholdScenario = async (action: HouseholdScenarioAction): Promise<boolean> => {
         if (householdSavePending.current) return false;
@@ -1119,6 +1146,7 @@ export function useCalculator() {
         isHouseholdSaving,
         isLoaded,
         setDeficitAllocationEnabled,
+        saveContributionPlan,
         addFundingPlanItem,
         updateFundingPlanItem,
         removeFundingPlanItem,
