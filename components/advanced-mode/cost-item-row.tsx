@@ -5,7 +5,7 @@ import { formatKrwMan, parseKoreanMoney } from "@/utils/currency";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Trash2, Pencil, Check, GripVertical, Calculator, ChevronDown, Lock, Unlock } from "lucide-react";
+import { Trash2, Pencil, Check, GripVertical, Calculator, StickyNote, ChevronDown, Lock, Unlock } from "lucide-react";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -24,6 +24,40 @@ import { AcquisitionTaxTemplate, PFInterestTemplate, ManagementFeeTemplate, Land
 
 
 
+
+function CalculationMemo({ name, value, onChange, locked }: {
+    name: string;
+    value?: string;
+    onChange?: (value: string) => void;
+    locked: boolean;
+}) {
+    const readOnly = locked || !onChange;
+    const preview = value?.trim().split("\n", 1)[0];
+    if (readOnly && !preview) return null;
+
+    return (
+        <details className="group/memo min-w-0 rounded-lg text-xs">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2 text-slate-600 hover:text-blue-700">
+                <StickyNote className="size-3.5 shrink-0" />
+                <span className="shrink-0 font-medium">산출내역 메모</span>
+                {preview && <span className="truncate text-blue-700 group-open/memo:hidden">{preview}</span>}
+                <ChevronDown className="size-3.5 shrink-0 transition-transform group-open/memo:rotate-180" />
+            </summary>
+            {readOnly ? (
+                <p className="whitespace-pre-wrap break-words rounded-lg bg-white p-3 leading-5 text-slate-700">{value}</p>
+            ) : (
+                <textarea
+                    aria-label={name + " 산출내역 메모"}
+                    className="block w-full resize-y rounded-lg border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-800 focus:border-blue-400 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                    rows={4}
+                    value={value ?? ""}
+                    onChange={e => onChange(e.target.value)}
+                    placeholder="산출식, 적용 기준, 근거 자료 등을 입력하세요."
+                />
+            )}
+        </details>
+    );
+}
 
 // Dedicated Sub-Item Row for stable input
 function SubItemRow({
@@ -62,36 +96,14 @@ function SubItemRow({
 
 
     return (
-        <div className="flex items-center gap-2">
-            <Popover>
-                <PopoverTrigger asChild>
-                    <div className="flex-1 min-w-0 cursor-pointer">
-                        <Input
-                            value={sub.name}
-                            onChange={(e) => onUpdate(sub.id, 'name', e.target.value)}
-                            className={`h-8 text-xs bg-white ${sub.note ? 'border-blue-200' : ''}`}
-                            placeholder="세부항목명"
-                            disabled={disabled}
-                        />
-                        {sub.note && <span className="absolute right-2 top-1/2 -translate-y-1/2 text-blue-400 text-xs">💬</span>}
-                    </div>
-                </PopoverTrigger>
-                <PopoverContent className="w-72 p-3" side="top" align="start">
-                    <div className="space-y-2">
-                        <label className="text-xs font-medium text-slate-700">세부항목 메모</label>
-                        <Input
-                            type="text"
-                            value={sub.note || ""}
-                            onChange={(e) => onUpdateMemo?.(sub.id, e.target.value)}
-                            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                            className="h-8 text-xs w-full"
-                            placeholder="이 세부항목에 대한 메모..."
-                            autoFocus
-                            disabled={disabled}
-                        />
-                    </div>
-                </PopoverContent>
-            </Popover>
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-x-2">
+            <Input
+                value={sub.name}
+                onChange={(e) => onUpdate(sub.id, 'name', e.target.value)}
+                className="h-8 text-xs bg-white"
+                placeholder="세부항목명"
+                disabled={disabled}
+            />
             <div className="flex-1 relative">
                 <Input
                     value={localAmount}
@@ -114,6 +126,10 @@ function SubItemRow({
                     <Trash2 className="h-3 w-3" />
                 </Button>
             )}
+            <div className="col-span-full min-w-0">
+                <CalculationMemo name={sub.name} value={sub.note} locked={disabled}
+                    onChange={onUpdateMemo && (text => onUpdateMemo(sub.id, text))} />
+            </div>
         </div>
     );
 }
@@ -234,7 +250,6 @@ export function CostItemRow({
     const [isSubItemsOpen, setIsSubItemsOpen] = useState(subItems && subItems.length > 0);
     const [isEditMode, setIsEditMode] = useState(false);
     const [editName, setEditName] = useState(name);
-    const [editMemo, setEditMemo] = useState(memo || "");
 
     // Template Dialog States
     const [isAcquisitionTaxOpen, setIsAcquisitionTaxOpen] = useState(false);
@@ -270,9 +285,8 @@ export function CostItemRow({
     useEffect(() => {
         if (isEditMode) {
             setEditName(name);
-            setEditMemo(memo || "");
         }
-    }, [isEditMode, name, memo]);
+    }, [isEditMode, name]);
 
     useEffect(() => {
         if (isLocked) {
@@ -285,7 +299,6 @@ export function CostItemRow({
     const handleCompleteEdit = () => {
         if (isLocked) return;
         onUpdateName?.(id, editName);
-        onUpdateMemo?.(id, editMemo);
         setIsEditMode(false);
     };
 
@@ -503,10 +516,9 @@ export function CostItemRow({
                         autoFocus
                     />
                 ) : (
-                    // Normal Mode: Display name with memo indicator
+                    // Normal Mode: Display name
                     <div className={`font-bold text-slate-800 ${titleSize} tracking-tight flex-1`}>
                         {name}
-                        {memo && <span className="ml-1.5 text-blue-400 text-xs">💬</span>}
                     </div>
                 )}
 
@@ -561,22 +573,6 @@ export function CostItemRow({
                     )}
                 </div>
             </div>
-
-            {/* Edit Mode: Memo input */}
-            {isEditMode && (
-                <div className={sectionGap}>
-                    <label className="text-xs font-medium text-slate-500 mb-1 block">메모</label>
-                    <Input
-                        type="text"
-                        value={editMemo}
-                        onChange={(e) => setEditMemo(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && handleCompleteEdit()}
-                        className="h-9 text-sm w-full"
-                        placeholder="메모를 입력하세요..."
-                        disabled={isLocked}
-                    />
-                </div>
-            )}
 
             {/* 2. Calculation Controls */}
             <div className={`flex gap-1.5 flex-wrap ${sectionGap}`}>
@@ -839,6 +835,9 @@ export function CostItemRow({
             </div>
 
 
+            <CalculationMemo name={name} value={memo} locked={isLocked}
+                onChange={onUpdateMemo && (text => onUpdateMemo(id, text))} />
+
             {/* Mix Linked Dialog Logic */}
             {calculationBasis === 'mix_linked' && unitAllocations && unitTypes && (
                 <MixConditionDialog
@@ -870,7 +869,7 @@ export function CostItemRow({
 
             {/* Add Sub-Item Button (Start or Append) */}
             {allowCategoryAdding && !isLocked && (
-                <div className={`flex justify-end ${subItems && subItems.length > 0 ? 'mt-[-10px] mb-2' : 'mt-0'}`}>
+                <div className={`flex justify-end ${subItems && subItems.length > 0 ? 'mb-2' : 'mt-0'}`}>
                     <Button
                         variant="ghost"
                         size="sm"
