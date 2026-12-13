@@ -10,7 +10,12 @@ export function snapshotHouseholds(inputs: AnalysisInputs) {
 }
 
 export function getHouseholdScenarios(inputs: AnalysisInputs): HouseholdScenarios {
-    if (inputs.householdScenarios) return inputs.householdScenarios;
+    const saved = inputs.householdScenarios;
+    if (saved) {
+        const { baseline } = saved.plans;
+        if (baseline.locked) return saved;
+        return { ...saved, plans: { ...saved.plans, baseline: { ...baseline, locked: true } } };
+    }
     const snapshot = snapshotHouseholds(inputs);
     return {
         activeId: "baseline",
@@ -27,6 +32,7 @@ export const householdTargetFields = ["supply", ...fixedHouseholdGroups] as cons
 export const householdGroups = [...fixedHouseholdGroups, "general"] as const;
 export type HouseholdGroup = (typeof householdGroups)[number];
 export type HouseholdCounts = HouseholdTargets & { general: number };
+export type HouseholdRowEdits = Record<string, Partial<Record<keyof HouseholdCounts, string>>>;
 export interface HouseholdRow extends HouseholdCounts {
     id: string;
     name: string;
@@ -35,6 +41,30 @@ export interface HouseholdRow extends HouseholdCounts {
 
 export function householdRentalId(apartmentId: string) {
     return apartmentId.startsWith("unit-") ? apartmentId.replace(/^unit-/, "rental-") : `rental:${apartmentId}`;
+}
+
+export function preserveHouseholdSupplyAreas(plan: HouseholdScenario, previous: HouseholdScenario): HouseholdScenario {
+    const areas = new Map(previous.unitTypes.map((type) => [type.id, type.supplyArea]));
+    for (const type of previous.unitTypes) {
+        const rentalId = householdRentalId(type.id);
+        if (type.category === "APARTMENT" && !areas.has(rentalId)) areas.set(rentalId, type.supplyArea);
+    }
+    return {
+        ...plan,
+        unitTypes: plan.unitTypes.map((type) => {
+            const supplyArea = areas.get(type.id);
+            return supplyArea === undefined || supplyArea === type.supplyArea ? type : { ...type, supplyArea };
+        }),
+    };
+}
+
+export function applyHouseholdRowEdits(rows: HouseholdRow[], edits: HouseholdRowEdits) {
+    return rows.map((row) => ({
+        ...row,
+        ...Object.fromEntries(Object.entries(edits[row.id] ?? {}).map(([field, value]) => [
+            field, value === "" ? Number.NaN : Number(value),
+        ])),
+    }));
 }
 
 export function getHouseholdRows(plan: HouseholdScenario): HouseholdRow[] {
@@ -199,11 +229,13 @@ export function updateHouseholdScenario(inputs: AnalysisInputs, action: Househol
             householdScenarios: { ...scenarios, activeId: action.id },
         };
     }
-    if (action.type === "save" && (plan.locked || !action.plan.name.trim()
+    const isBaseline = action.id === "baseline";
+    if (action.type === "lock" && isBaseline) return inputs;
+    if (action.type === "save" && ((isBaseline ? !action.baselineUnlocked : plan.locked) || !action.plan.name.trim()
         || !householdRowsMatchTargets(getHouseholdRows(action.plan), targets))) return inputs;
     const updated = action.type === "lock"
         ? { ...plan, locked: action.locked }
-        : { ...action.plan, locked: false, name: action.plan.name.trim() };
+        : { ...action.plan, locked: isBaseline, name: action.plan.name.trim() };
     return { ...inputs, householdScenarios: { ...scenarios, targets, plans: { ...scenarios.plans, [action.id]: updated } } };
 }
 

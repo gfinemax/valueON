@@ -8,17 +8,20 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { HouseholdAdjustmentDialog } from "@/components/unit-mix/household-adjustment-dialog";
 import { HouseholdAdminPinDialog } from "@/components/unit-mix/household-admin-pin-dialog";
+import { describeHouseholdBalance, formatHouseholds as format, householdLabels } from "@/components/unit-mix/household-adjustment-actions";
 import {
-    applyHouseholdPresetToInputs, generalHouseholdTarget, getHouseholdRows, getHouseholdScenarios, getHouseholdTargets,
-    householdRentalId, householdRowsMatchTargets, snapshotHouseholds,
-    updateHouseholdSupplyArea,
+    applyHouseholdPresetToInputs, applyHouseholdRowEdits, buildHouseholdPlan, generalHouseholdTarget,
+    getHouseholdRows, getHouseholdScenarios, getHouseholdTargets, householdRowBalance, householdRowsMatchTargets,
+    preserveHouseholdSupplyAreas, snapshotHouseholds, sumHouseholdRows, updateHouseholdSupplyArea,
 } from "@/lib/household-allocation";
-import type { AnalysisInputs, HouseholdScenario, HouseholdScenarioAction, HouseholdScenarioId, MemberTier, UnitType } from "@/types";
+import type { HouseholdCounts, HouseholdRow, HouseholdRowEdits } from "@/lib/household-allocation";
+import type { AnalysisInputs, HouseholdScenario, HouseholdScenarioAction, HouseholdScenarioId, UnitType } from "@/types";
 
 const ids: HouseholdScenarioId[] = ["baseline", "alternative1", "alternative2"];
 const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 });
 const sticky = "sticky left-0 z-10 whitespace-nowrap bg-white px-3 py-2 text-left text-slate-900";
 const calculated = "bg-slate-100 px-3 py-2 text-center font-semibold text-slate-800";
+const emptyRowEdits: HouseholdRowEdits = {};
 
 function summarize({ unitTypes, unitAllocations }: ReturnType<typeof snapshotHouseholds>) {
     const rentalIds = new Set(unitTypes.filter((type) => type.category === "RENTAL").map((type) => type.id));
@@ -69,15 +72,26 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
     const { activeId, plans } = scenarios;
     const targets = getHouseholdTargets(scenarios);
     const [drafts, setDrafts] = useState<Partial<Record<HouseholdScenarioId, HouseholdScenario>>>({});
+    const [countEdits, setCountEdits] = useState<Partial<Record<HouseholdScenarioId, HouseholdRowEdits>>>({});
+    const [access, setAccess] = useState({ selected, visible, canManage, baselineUnlocked: false, areasUnlocked: false });
+    if (access.selected !== selected || access.visible !== visible || access.canManage !== canManage) {
+        setAccess({ selected, visible, canManage, baselineUnlocked: false, areasUnlocked: false });
+    }
     const [confirmation, setConfirmation] = useState<"preset" | "copy" | "apply" | null>(null);
     const [showAuthorization, setShowAuthorization] = useState(false);
     const [showAllocation, setShowAllocation] = useState(false);
     const [notice, setNotice] = useState<{ id: HouseholdScenarioId; text: string } | null>(null);
     const saved = plans[selected];
-    const draft = canManage ? drafts[selected] : undefined;
-    const canEdit = canManage && !isSaving && !saved.locked;
+    const isBaseline = selected === "baseline";
+    const locked = isBaseline ? !access.baselineUnlocked : saved.locked;
+    const unlocked = canManage && !locked;
+    const draft = unlocked ? drafts[selected] : undefined;
+    const inlineEdits = unlocked ? countEdits[selected] : undefined;
+    const hasDraft = !!draft || !!inlineEdits;
+    const canEdit = unlocked && !isSaving;
     const plan = draft ?? saved;
-    const totals = summarize(plan);
+    const rows = applyHouseholdRowEdits(getHouseholdRows(plan), inlineEdits ?? emptyRowEdits);
+    const totals = sumHouseholdRows(rows);
     const currentSnapshot = snapshotHouseholds(inputs);
     const current = summarize(currentSnapshot);
     const activePlan = plans[activeId];
@@ -87,35 +101,56 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
     const activeMatchesTargets = match({ ...activePlan, ...currentSnapshot }) && inputs.projectTarget.totalHouseholds === targets.supply;
     const baselineMatches = match(plans.baseline);
     const savedMatches = match(saved);
-    const planMatches = draft ? match(plan) : savedMatches;
-    const canApply = !draft && !isSaving && savedMatches && (selected === "baseline" || baselineMatches);
+    const planMatches = hasDraft ? householdRowsMatchTargets(rows, targets) : savedMatches;
+    const canApply = !drafts[selected] && !countEdits[selected] && !isSaving && savedMatches && (isBaseline || baselineMatches);
     const setPlanNotice = (text: string) => setNotice({ id: selected, text });
     const setDraft = (next?: HouseholdScenario) => {
         setDrafts((previous) => ({ ...previous, [selected]: next }));
         setNotice(null);
+    };
+    const clearCountEdits = () => setCountEdits((previous) => ({ ...previous, [selected]: undefined }));
+    const replaceDraft = (next: HouseholdScenario) => {
+        if (!canEdit) return;
+        clearCountEdits();
+        setDraft(next);
     };
     const edit = (next: HouseholdScenario) => {
         if (canEdit) setDraft(next);
     };
     const changeTable = (update: (value: AnalysisInputs) => AnalysisInputs) =>
         edit({ ...plan, ...snapshotHouseholds(update({ ...inputs, unitTypes: plan.unitTypes, unitAllocations: plan.unitAllocations })) });
-    const count = (id: string, tier?: MemberTier) => plan.unitAllocations.reduce((sum, allocation) =>
-        sum + (allocation.unitTypeId === id && (!tier || allocation.tier === tier) ? allocation.count : 0), 0);
-    const apartments = plan.unitTypes.filter((type) => type.category === "APARTMENT");
-    const rentals = plan.unitTypes.filter((type) => type.category === "RENTAL");
-    const matchingRental = (type: UnitType) => rentals.find((rental) => rental.id === householdRentalId(type.id));
-    const extraRentals = rentals.filter((rental) => !apartments.some((type) => matchingRental(type)?.id === rental.id));
-    const showGeneral = totals.general > 0;
-    const renderArea = (type: UnitType) => !canEdit ? number.format(type.supplyArea) : (
+    const units = new Map(plan.unitTypes.map((type) => [type.id, type]));
+    const showGeneral = generalHouseholdTarget(targets) > 0 || rows.some((row) => row.general !== 0);
+    const renderArea = (type: UnitType) => !canEdit || !access.areasUnlocked ? number.format(type.supplyArea) : (
         <SupplyAreaInput key={selected + type.id} type={type}
             onChange={(area) => changeTable((data) => updateHouseholdSupplyArea(data, type.id, area))} />
     );
+    const renderCount = (row: HouseholdRow, field: keyof HouseholdCounts) => {
+        if (row.rentalOnly && field !== "supply" && field !== "rental") return "—";
+        if (!unlocked) return format(row[field]);
+        return (
+            <Input type="number" min={0} step={1} disabled={isSaving} aria-label={row.name + " " + householdLabels[field]}
+                value={inlineEdits?.[row.id]?.[field] ?? row[field]}
+                aria-invalid={!Number.isSafeInteger(row[field]) || row[field] < 0}
+                className="mx-auto h-8 w-20 text-center tabular-nums"
+                onChange={(event) => {
+                    const value = event.target.value;
+                    setCountEdits((previous) => ({
+                        ...previous,
+                        [selected]: { ...previous[selected], [row.id]: { ...previous[selected]?.[row.id], [field]: value } },
+                    }));
+                    setNotice(null);
+                }} />
+        );
+    };
     const apply = async () => {
         if (!canManage || isSaving) return;
         if (confirmation === "preset") {
-            edit({ ...plan, ...snapshotHouseholds(applyHouseholdPresetToInputs(inputs)), usePresetPrices: true });
+            const preset = { ...plan, ...snapshotHouseholds(applyHouseholdPresetToInputs(inputs)), usePresetPrices: true };
+            replaceDraft(access.areasUnlocked ? preset : preserveHouseholdSupplyAreas(preset, plan));
         } else if (confirmation === "copy" && baselineMatches) {
-            edit({ ...plans.baseline, name: plan.name, locked: false });
+            const copied = { ...plans.baseline, name: plan.name, locked: false };
+            replaceDraft(access.areasUnlocked ? copied : preserveHouseholdSupplyAreas(copied, plan));
         } else if (confirmation === "apply" && canApply && await onChange({ type: "apply", id: selected })) {
             setPlanNotice(saved.name + "을 계산에 적용했습니다.");
         }
@@ -153,46 +188,59 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
                             className="min-h-11 min-w-0 rounded-md px-2 py-2 text-center text-sm font-semibold text-slate-700 hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 data-[state=active]:bg-slate-800 data-[state=active]:text-white">
                             <span className="block truncate" title={plans[id].name}>{plans[id].name}</span>
                             {!match(plans[id]) && <span className="block text-xs">정원 검토 필요</span>}
-                            {((canManage && drafts[id]) || id === activeId) && <span className="block text-xs">{canManage && drafts[id] ? "미저장" : "계산 적용 중"}</span>}
+                            {((canManage && (drafts[id] || countEdits[id])) || id === activeId) && (
+                                <span className="block text-xs">{canManage && (drafts[id] || countEdits[id]) ? "미저장" : "계산 적용 중"}</span>
+                            )}
                         </Tabs.Trigger>
                     ))}
                 </Tabs.List>
                 <Tabs.Content value={selected} className="mt-4 space-y-4">
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 text-sm tabular-nums">
-                        <strong>전체 {number.format(totals.total)} / {number.format(targets.supply)}</strong>
-                        <span>1차 {number.format(totals.first)} / {number.format(targets.first)}</span>
-                        <span>2차 {number.format(totals.second)} / {number.format(targets.second)}</span>
-                        <span>공공임대 {number.format(totals.rental)} / {number.format(targets.rental)}</span>
-                        <span>일반분양 {number.format(totals.general)} / {number.format(generalHouseholdTarget(targets))}세대</span>
+                        <strong>공급 {format(totals.supply)} / {format(targets.supply)}</strong>
+                        <span>1차 {format(totals.first)} / {format(targets.first)}</span>
+                        <span>2차 {format(totals.second)} / {format(targets.second)}</span>
+                        <span>공공임대 {format(totals.rental)} / {format(targets.rental)}</span>
+                        <span>일반분양 {format(totals.general)} / {format(generalHouseholdTarget(targets))}세대</span>
                     </div>
                     {!planMatches && <p className="text-sm text-amber-800">확정 정원에 맞춰 평형별 배정을 조정한 뒤 저장할 수 있습니다.</p>}
                     {selected !== "baseline" && !baselineMatches && <p className="text-sm text-amber-800">먼저 기준안의 배정을 확정 정원에 맞춰 저장해 주세요.</p>}
                     <div className="flex flex-wrap items-center gap-2">
-                        {selected !== "baseline" && canEdit && (
+                        {isBaseline && locked && <span className="inline-flex items-center gap-1 text-sm text-slate-600"><Lock className="size-4" aria-hidden />기준안 잠김</span>}
+                        {!isBaseline && canEdit && (
                             <Input value={plan.name} maxLength={30} aria-label="배분안 이름" className="w-40"
                                 onChange={(event) => edit({ ...plan, name: event.target.value })} />
                         )}
                         {canManage && (
-                            <Button type="button" variant="outline" size="sm" disabled={!!draft || isSaving}
+                            <Button type="button" variant="outline" size="sm" disabled={hasDraft || isSaving}
                                 onClick={async () => {
-                                    if (await onChange({ type: "lock", id: selected, locked: !saved.locked })) {
-                                        setPlanNotice(saved.locked ? "잠금을 해제했습니다." : "배분안을 잠갔습니다.");
+                                    if (isBaseline) {
+                                        setAccess({ ...access, baselineUnlocked: locked, areasUnlocked: false });
+                                    } else if (await onChange({ type: "lock", id: selected, locked: !locked })) {
+                                        setPlanNotice(locked ? "잠금을 해제했습니다." : "배분안을 잠갔습니다.");
                                     }
                                 }}>
-                                {saved.locked ? <Lock aria-hidden /> : <LockOpen aria-hidden />}
-                                {saved.locked ? "잠금 해제" : "잠그기"}
+                                {locked ? <Lock aria-hidden /> : <LockOpen aria-hidden />}
+                                {isBaseline ? (locked ? "기준안 잠금 해제" : "기준안 잠그기") : (locked ? "잠금 해제" : "잠그기")}
                             </Button>
                         )}
-                        {!saved.locked && (
+                        {canEdit && (
+                            <Button type="button" variant="outline" size="sm" aria-pressed={access.areasUnlocked}
+                                onClick={() => setAccess({ ...access, areasUnlocked: !access.areasUnlocked })}>
+                                {access.areasUnlocked ? <LockOpen aria-hidden /> : <Lock aria-hidden />}
+                                {access.areasUnlocked ? "공급면적 잠그기" : "공급면적 잠금 해제"}
+                            </Button>
+                        )}
+                        {unlocked && (
                             <Dialog open={showAllocation} onOpenChange={setShowAllocation}>
-                                <DialogTrigger asChild><Button type="button" variant="outline" size="sm" disabled={isSaving}>평형별 배정 편집</Button></DialogTrigger>
+                                <DialogTrigger asChild><Button type="button" variant="outline" size="sm" disabled={isSaving}>빠른 배정 도구</Button></DialogTrigger>
                                 {showAllocation && <HouseholdAdjustmentDialog
-                                    plan={plan}
+                                    plan={{ ...plan, locked: false }}
                                     targets={targets}
+                                    initialEdits={inlineEdits ?? emptyRowEdits}
                                     canManage={canManage}
                                     onUnlock={onUnlock}
                                     onReview={(next) => {
-                                        edit(next);
+                                        replaceDraft(next);
                                         setShowAllocation(false);
                                     }}
                                 />}
@@ -215,54 +263,50 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
                             <thead className="border-b bg-slate-50">
                                 <tr>
                                     <th scope="col" className={sticky}>구분</th>
-                                    {["공급면적(평)", "1차 조합원", "2차 조합원", "공공임대", ...(showGeneral ? ["일반분양"] : [])].map((label) =>
+                                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-center">
+                                        <span className="inline-flex items-center gap-1">
+                                            공급면적(평)
+                                            {!access.areasUnlocked && <Lock className="size-3" aria-label="잠김" />}
+                                        </span>
+                                    </th>
+                                    {["공급 세대수", "1차 조합원", "2차 조합원", "공공임대", ...(showGeneral ? ["일반분양"] : [])].map((label) =>
                                         <th key={label} scope="col" className="whitespace-nowrap px-3 py-2 text-center">{label}</th>)}
                                     <th scope="col" className={calculated}>조합원 소계</th>
-                                    <th scope="col" className={calculated}>전체</th>
+                                    <th scope="col" className={calculated}>배정 상태</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {apartments.map((type) => {
-                                    const rental = matchingRental(type);
-                                    const first = count(type.id, "1st");
-                                    const second = count(type.id, "2nd");
-                                    const general = count(type.id, "General");
-                                    const rentalCount = rental ? count(rental.id) : 0;
+                                {rows.map((row) => {
+                                    const type = units.get(row.id);
+                                    const balance = householdRowBalance(row);
                                     return (
-                                        <tr key={type.id} className="border-b border-slate-200">
-                                            <th scope="row" className={sticky}>{type.name}</th>
-                                            <td className="p-2">{renderArea(type)}</td>
-                                            <td className="p-2">{number.format(first)}</td>
-                                            <td className="p-2">{number.format(second)}</td>
-                                            <td className="p-2">{rental ? number.format(rentalCount) : "—"}</td>
-                                            {showGeneral && <td className="p-2">{number.format(general)}</td>}
-                                            <td className={calculated}>{number.format(first + second)}</td>
-                                            <td className={calculated}>{number.format(first + second + general + rentalCount)}</td>
+                                        <tr key={row.id} className="border-b border-slate-200">
+                                            <th scope="row" className={sticky}>{row.name}</th>
+                                            <td className="p-2">{type && renderArea(type)}</td>
+                                            <td className="p-2">{renderCount(row, "supply")}</td>
+                                            <td className="p-2">{renderCount(row, "first")}</td>
+                                            <td className="p-2">{renderCount(row, "second")}</td>
+                                            <td className="p-2">{renderCount(row, "rental")}</td>
+                                            {showGeneral && <td className="p-2">{renderCount(row, "general")}</td>}
+                                            <td className={calculated}>{row.rentalOnly ? "—" : format(row.first + row.second)}</td>
+                                            <td className={calculated}>{balance === 0 ? "일치" : (
+                                                <span className="whitespace-nowrap text-amber-800">{describeHouseholdBalance(balance)}</span>
+                                            )}</td>
                                         </tr>
                                     );
                                 })}
-                                {extraRentals.map((type) => (
-                                    <tr key={type.id} className="border-b border-slate-200">
-                                        <th scope="row" className={sticky}>{type.name}</th>
-                                        <td className="p-2">{renderArea(type)}</td>
-                                        <td>—</td><td>—</td>
-                                        <td className="p-2">{number.format(count(type.id))}</td>
-                                        {showGeneral && <td>—</td>}
-                                        <td className={calculated}>—</td>
-                                        <td className={calculated}>{number.format(count(type.id))}</td>
-                                    </tr>
-                                ))}
                             </tbody>
                             <tfoot className="bg-slate-50 font-semibold">
                                 <tr>
                                     <th scope="row" className={sticky}>합계</th>
                                     <td>—</td>
-                                    <td>{number.format(totals.first)}</td>
-                                    <td>{number.format(totals.second)}</td>
-                                    <td>{number.format(totals.rental)}</td>
-                                    {showGeneral && <td>{number.format(totals.general)}</td>}
-                                    <td className={calculated}>{number.format(totals.first + totals.second)}</td>
-                                    <td className={calculated}>{number.format(totals.total)}</td>
+                                    <td>{format(totals.supply)}</td>
+                                    <td>{format(totals.first)}</td>
+                                    <td>{format(totals.second)}</td>
+                                    <td>{format(totals.rental)}</td>
+                                    {showGeneral && <td>{format(totals.general)}</td>}
+                                    <td className={calculated}>{format(totals.first + totals.second)}</td>
+                                    <td className={calculated}>배정 {format(totals.first + totals.second + totals.rental + totals.general)}</td>
                                 </tr>
                             </tfoot>
                         </table>
@@ -271,16 +315,26 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
                     {plan.usePresetPrices && <p className="text-sm text-slate-600">계산에 적용하면 제공 배분표의 평당가도 반영됩니다.</p>}
                     {canManage && (
                         <div className="flex flex-wrap items-center gap-2">
-                            {draft && <Button type="button" variant="ghost" size="sm" disabled={isSaving} onClick={() => setDraft()}>변경 취소</Button>}
-                            <Button type="button" variant="outline" size="sm" disabled={!draft || !canEdit || !planMatches || !plan.name.trim()}
+                            {hasDraft && (
+                                <Button type="button" variant="ghost" size="sm" disabled={isSaving} onClick={() => {
+                                    clearCountEdits();
+                                    setDraft();
+                                }}>변경 취소</Button>
+                            )}
+                            <Button type="button" variant="outline" size="sm" disabled={!hasDraft || !canEdit || !planMatches || !plan.name.trim()}
                                 onClick={async () => {
-                                    if (await onChange({ type: "save", id: selected, plan })) {
+                                    const next = inlineEdits
+                                        ? buildHouseholdPlan({ ...plan, locked: false }, targets, Object.fromEntries(rows.map((row) => [row.id, row])))
+                                        : plan;
+                                    if (next && await onChange({ type: "save", id: selected, plan: next, baselineUnlocked: access.baselineUnlocked })) {
+                                        clearCountEdits();
                                         setDraft();
-                                        setPlanNotice(plan.name.trim() + "을 저장했습니다.");
+                                        setAccess((previous) => ({ ...previous, baselineUnlocked: false, areasUnlocked: false }));
+                                        setPlanNotice(isBaseline ? "기준안을 저장하고 다시 잠갔습니다." : plan.name.trim() + "을 저장했습니다.");
                                     }
                                 }}>저장</Button>
                             <Button type="button" size="sm" disabled={!canApply} onClick={() => setConfirmation("apply")}>계산에 적용</Button>
-                            <span className="text-sm text-slate-600" role="status">{isSaving ? "서버에 저장 중입니다." : draft ? "저장 후 계산에 적용할 수 있습니다." : notice?.id === selected ? notice.text : ""}</span>
+                            <span className="text-sm text-slate-600" role="status">{isSaving ? "서버에 저장 중입니다." : hasDraft ? "저장 후 계산에 적용할 수 있습니다." : notice?.id === selected ? notice.text : ""}</span>
                         </div>
                     )}
                 </Tabs.Content>
@@ -298,7 +352,7 @@ export function UnitConfigPanel({ inputs, visible, selected, onSelect, canManage
                                     <p>저장된 기준안의 평형별 배정을 {saved.name} 편집본으로 복사합니다. 저장하면 이 대안의 기존 배정이 교체됩니다.</p>
                                 ) : (
                                     <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 tabular-nums">
-                                        <dt>전체 세대</dt><dd>{number.format(current.total)} → {number.format(totals.total)}</dd>
+                                        <dt>전체 세대</dt><dd>{number.format(current.total)} → {format(totals.supply)}</dd>
                                         <dt>조합원</dt><dd>{number.format(current.first + current.second)} → {number.format(totals.first + totals.second)}</dd>
                                         <dt>공공임대</dt><dd>{number.format(current.rental)} → {number.format(totals.rental)}</dd>
                                         {(current.general > 0 || totals.general > 0) && (

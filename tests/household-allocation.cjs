@@ -23,7 +23,7 @@ const { calculateAnalysisResult } = load('lib/analysis.ts');
 const {
     applyHouseholdPresetToInputs, updateHouseholdCountInInputs, updateHouseholdSupplyArea, getHouseholdScenarios,
     buildHouseholdPlan, changeHouseholdSupply, getHouseholdRows, getHouseholdTargets, householdRowBalance, moveHouseholdAllocation,
-    sumHouseholdRows, snapshotHouseholds, suggestGeneralAllocation, updateHouseholdScenario,
+    applyHouseholdRowEdits, preserveHouseholdSupplyAreas, sumHouseholdRows, snapshotHouseholds, suggestGeneralAllocation, updateHouseholdScenario,
 } = load('lib/household-allocation.ts');
 const { normalizeInputs } = load('hooks/useCalculator.ts');
 const inputs = structuredClone(defaultValues);
@@ -40,6 +40,18 @@ const fixedCounts = sumHouseholdRows(Object.values(rows));
 assert.deepEqual(fixedCounts, { supply: 262, first: 150, second: 94, rental: 18, general: 0 });
 const targets = getHouseholdTargets(scenarios);
 assert.deepEqual(targets, { supply: 262, first: 150, second: 94, rental: 18 });
+const editedRows = applyHouseholdRowEdits(getHouseholdRows(allocationPlan), {
+    'unit-59a': { supply: '87', first: '53' },
+    'unit-59b': { supply: '19', first: '12' },
+});
+const editedPlan = buildHouseholdPlan(allocationPlan, targets, Object.fromEntries(editedRows.map((row) => [row.id, row])));
+assert.ok(editedPlan);
+assert.deepEqual(editedPlan.unitTypes.map((type) => type.supplyArea), allocationPlan.unitTypes.map((type) => type.supplyArea));
+const alternativeArea = { ...allocationPlan, ...snapshotHouseholds(updateHouseholdSupplyArea(inputs, 'unit-59a', 26)) };
+assert.equal(preserveHouseholdSupplyAreas(scenarios.plans.baseline, alternativeArea).unitTypes.find((type) => type.id === 'unit-59a').supplyArea, 26);
+assert.equal(getHouseholdScenarios({ ...inputs, householdScenarios: {
+    ...scenarios, plans: { ...scenarios.plans, baseline: { ...scenarios.plans.baseline, locked: false } },
+} }).plans.baseline.locked, true);
 const largerTargets = { ...targets, supply: 270 };
 assert.equal(updateHouseholdScenario(inputs, { type: 'targets', targets: { ...targets, supply: 261 } }), inputs);
 const changedTargets = updateHouseholdScenario(inputs, { type: 'targets', targets: largerTargets });
@@ -95,11 +107,13 @@ const savedExpansion = updateHouseholdScenario(changedTargets, { type: 'save', i
 assert.equal(savedExpansion.projectTarget.totalHouseholds, 262);
 assert.equal(savedExpansion.unitAllocations, inputs.unitAllocations);
 assert.equal(updateHouseholdScenario(savedExpansion, { type: 'apply', id: 'alternative1' }), savedExpansion);
-const unlockedBaseline = updateHouseholdScenario(savedExpansion, { type: 'lock', id: 'baseline', locked: false });
-const reviewedBaseline = updateHouseholdScenario(unlockedBaseline, {
-    type: 'save', id: 'baseline', plan: { ...expanded, name: '기준안' },
+assert.equal(updateHouseholdScenario(savedExpansion, { type: 'lock', id: 'baseline', locked: false }), savedExpansion);
+assert.equal(updateHouseholdScenario(savedExpansion, { type: 'save', id: 'baseline', plan: expanded }), savedExpansion);
+const reviewedBaseline = updateHouseholdScenario(savedExpansion, {
+    type: 'save', id: 'baseline', plan: { ...expanded, name: '기준안' }, baselineUnlocked: true,
 });
 assert.equal(reviewedBaseline.projectTarget.totalHouseholds, 262);
+assert.equal(reviewedBaseline.householdScenarios.plans.baseline.locked, true);
 assert.equal(updateHouseholdScenario(reviewedBaseline, { type: 'apply', id: 'alternative2' }), reviewedBaseline);
 const appliedExpansion = updateHouseholdScenario(reviewedBaseline, { type: 'apply', id: 'alternative1' });
 assert.equal(appliedExpansion.projectTarget.totalHouseholds, 270);

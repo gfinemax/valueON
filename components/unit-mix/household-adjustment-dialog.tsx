@@ -8,20 +8,20 @@ import { HouseholdAdminPinForm } from "@/components/unit-mix/household-admin-pin
 import {
     describeHouseholdBalance, formatHouseholds as format, HouseholdAdjustmentActions, householdLabels as labels,
 } from "@/components/unit-mix/household-adjustment-actions";
-import { buildHouseholdPlan, generalHouseholdTarget, getHouseholdRows, householdRowBalance, sumHouseholdRows } from "@/lib/household-allocation";
-import type { HouseholdCounts, HouseholdRow } from "@/lib/household-allocation";
+import { applyHouseholdRowEdits, buildHouseholdPlan, generalHouseholdTarget, getHouseholdRows, householdRowBalance, sumHouseholdRows } from "@/lib/household-allocation";
+import type { HouseholdRow, HouseholdRowEdits } from "@/lib/household-allocation";
 import type { HouseholdScenario, HouseholdTargets } from "@/types";
 
 const fixedFields = ["first", "second", "rental", "general"] as const;
 const fields = ["supply", ...fixedFields] as const;
-const parse = (value: string) => value === "" ? Number.NaN : Number(value);
 const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const stickyCell = "sticky left-0 z-10 bg-inherit px-3 py-2 text-left";
 const totalLabel = "사업 전체 세대수";
 
-export function HouseholdAdjustmentDialog({ plan, targets, canManage, onUnlock, onReview }: {
+export function HouseholdAdjustmentDialog({ plan, targets, initialEdits, canManage, onUnlock, onReview }: {
     plan: HouseholdScenario;
     targets: HouseholdTargets;
+    initialEdits: HouseholdRowEdits;
     canManage: boolean;
     onUnlock: (pin: string) => Promise<string | null>;
     onReview: (plan: HouseholdScenario) => void;
@@ -36,25 +36,23 @@ export function HouseholdAdjustmentDialog({ plan, targets, canManage, onUnlock, 
                         <DialogDescription>1단계에서 확정한 정원에 맞춰 평형별 공급과 배정을 조정합니다.</DialogDescription>
                     </DialogHeader>
                 )}
-                <AllocationGrid plan={plan} targets={targets} canManage={canManage} onReview={onReview} />
+                <AllocationGrid plan={plan} targets={targets} initialEdits={initialEdits} canManage={canManage} onReview={onReview} />
             </div>
         </DialogContent>
     );
 }
 
-function AllocationGrid({ plan, targets, canManage, onReview }: {
+function AllocationGrid({ plan, targets, initialEdits, canManage, onReview }: {
     plan: HouseholdScenario;
     targets: HouseholdTargets;
+    initialEdits: HouseholdRowEdits;
     canManage: boolean;
     onReview: (plan: HouseholdScenario) => void;
 }) {
     const original = getHouseholdRows(plan);
     const fixed = { ...targets, general: generalHouseholdTarget(targets) };
-    const [edits, setEdits] = useState<Record<string, Partial<Record<keyof HouseholdCounts, string>>>>({});
-    const rows = original.map((row) => ({
-        ...row,
-        ...Object.fromEntries(Object.entries(edits[row.id] ?? {}).map(([field, value]) => [field, parse(value)])),
-    }));
+    const [edits, setEdits] = useState(initialEdits);
+    const rows = applyHouseholdRowEdits(original, edits);
     const totals = sumHouseholdRows(rows);
     const supplyDifference = targets.supply - totals.supply;
     const balance = householdRowBalance(totals);

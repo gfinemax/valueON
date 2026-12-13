@@ -119,7 +119,7 @@ export interface HouseholdScenarios {
 
 export type HouseholdScenarioAction =
   | { type: "targets"; targets: HouseholdTargets }
-  | { type: "save"; id: HouseholdScenarioId; plan: HouseholdScenario }
+  | { type: "save"; id: HouseholdScenarioId; plan: HouseholdScenario; baselineUnlocked?: boolean }
   | { type: "lock"; id: HouseholdScenarioId; locked: boolean }
   | { type: "apply"; id: HouseholdScenarioId };
 
