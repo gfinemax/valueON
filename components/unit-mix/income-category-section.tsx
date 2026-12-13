@@ -6,7 +6,9 @@ import type {
     PointerEvent as ReactPointerEvent,
 } from "react";
 import { ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { AnalysisResult, IncomeCategoryId, IncomeCategoryMetadata, MemberTier, UnitAllocation, UnitType } from "@/types";
+import { CommercialSalePanel } from "./commercial-sale-panel";
+import { commercialId, commercialName } from "@/lib/commercial-sale";
+import { CommercialSale, AnalysisResult, IncomeCategoryId, IncomeCategoryMetadata, MemberTier, UnitAllocation, UnitType } from "@/types";
 import { Plus, Trash2, GripVertical, PanelRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +24,8 @@ type MiscIncomeSample = {
 };
 
 interface IncomeCategorySectionProps {
+    commercialSale?: CommercialSale;
+    onSaveCommercialSale: (settings: CommercialSale) => void;
     unitTypes: UnitType[];
     allocations: UnitAllocation[];
     unitPricing?: AnalysisResult["unitPricing"];
@@ -181,6 +185,8 @@ export function IncomeCategorySection({
     isEditMode = true,
     deficitAllocation,
     summaryContent,
+    commercialSale,
+    onSaveCommercialSale,
     incomeCategoryMetadata,
     onUpdateCategoryTitle,
     onUpdateCategoryNote,
@@ -196,6 +202,7 @@ export function IncomeCategorySection({
     const restoredCategoryRef = useRef(false);
     const layoutRef = useRef<HTMLElement>(null);
 
+    const commercialAmount = unitPricing?.find(row => row.allocationId === commercialId)?.totalPrice ?? 0;
     const summaries = useMemo<IncomeCategorySummary[]>(() => {
         const rows = getRows(unitTypes, allocations, unitPricing);
         const apartmentRows = rows.filter((row) => (row.unitType.category ?? "APARTMENT") === "APARTMENT");
@@ -207,14 +214,15 @@ export function IncomeCategorySection({
 
         const buildSummary = (id: IncomeCategoryId, categoryRows: IncomeRow[], itemCount = categoryRows.length) => {
             const meta = CATEGORY_META[id];
+            const commercial = id === "other" ? commercialAmount : 0;
             const customMeta = incomeCategoryMetadata?.find(m => m.id === id);
             return {
                 id,
                 ...meta,
                 rows: categoryRows,
-                itemCount,
-                householdCount: categoryRows.reduce((sum, row) => sum + row.allocation.count, 0),
-                revenue: categoryRows.reduce((sum, row) => sum + row.revenue, 0),
+                itemCount: itemCount + Number(commercial > 0),
+                householdCount: categoryRows.reduce((sum, row) => sum + row.allocation.count, Number(commercial > 0)),
+                revenue: categoryRows.reduce((sum, row) => sum + row.revenue, commercial),
                 title: customMeta?.title || meta.title,
                 note: customMeta?.note,
             };
@@ -227,7 +235,7 @@ export function IncomeCategorySection({
             buildSummary("rental", rentalRows),
             buildSummary("other", otherRows),
         ];
-    }, [allocations, unitPricing, unitTypes, incomeCategoryMetadata]);
+    }, [allocations, unitPricing, unitTypes, incomeCategoryMetadata, commercialAmount]);
 
     const totalRevenue = summaries.reduce((sum, summary) => sum + summary.revenue, 0);
     const selectedCategory = summaries.find((summary) => summary.id === selectedCategoryId);
@@ -388,7 +396,7 @@ export function IncomeCategorySection({
                                                     {percent.toFixed(1)}%
                                                 </span>
                                                 <span className="text-sm text-slate-400">항목 {summary.itemCount}개</span>
-                                                <span className="text-sm text-slate-400">{summary.householdCount}세대</span>
+                                                <span className="text-sm text-slate-400">{summary.householdCount}{summary.id === "other" ? "건" : "세대"}</span>
                                             </div>
                                         </div>
                                     </div>
@@ -413,6 +421,12 @@ export function IncomeCategorySection({
                                     </Tooltip>
                                 </div>
 
+                                {summary.id === "other" && (
+                                    <div className="mt-4 flex flex-wrap justify-between gap-1 rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">
+                                        <span>{commercialName}</span>
+                                        <span>{commercialAmount ? formatKrwEok(commercialAmount, 2) : "계산하기 · 미반영"}</span>
+                                    </div>
+                                )}
                                 {priceRows.length > 0 && (
                                     <div className="mt-5 space-y-1.5 border-t border-slate-100 pt-3">
                                         {priceRows.map((row) => (
@@ -479,7 +493,7 @@ export function IncomeCategorySection({
                                         {formatEok(selectedCategory.revenue)}
                                     </span>
                                     <span className="text-xs text-slate-400">
-                                        {selectedCategory.householdCount}세대
+                                        {selectedCategory.householdCount}{selectedCategory.id === "other" ? "건" : "세대"}
                                     </span>
                                 </div>
                             </div>
@@ -509,6 +523,11 @@ export function IncomeCategorySection({
                     </div>
 
                     <div className="rounded-b-xl bg-slate-50/60 p-4">
+                        {selectedCategory.id === "other" && (
+                            <CommercialSalePanel key={String(isEditMode)} settings={commercialSale} editable={isEditMode}
+                                possibleDuplicate={selectedCategory.rows.some(row => row.revenue > 0 && /근린|상가|부대시설/.test(row.unitType.name))}
+                                onSave={onSaveCommercialSale} />
+                        )}
                         {selectedCategory.rows.length > 0 ? (
                             <div className="space-y-3">
                                 {selectedCategory.rows.map((row) => (
@@ -523,7 +542,7 @@ export function IncomeCategorySection({
                                     />
                                 ))}
                             </div>
-                        ) : (
+                        ) : selectedCategory.id !== "other" && (
                             <div className="rounded-lg border border-dashed border-slate-200 p-5 text-sm text-slate-500 text-center">
                                 등록된 세부 수입 항목이 없습니다.
                             </div>

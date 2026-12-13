@@ -30,7 +30,18 @@ export interface MemberComparison {
   difference: number | null;
 }
 
+export interface CommercialSale {
+  areaM2: number;
+  pricePerPyung: number;
+  buildingPercent: number;
+  vatPercent: number;
+  feePercent: number;
+  deductFees: boolean;
+  enabled: boolean;
+}
+
 export interface AnalysisInputs {
+  commercialSale?: CommercialSale;
   projectTarget: ProjectTarget;
   addedCosts: {
     operationFeePerUnit: number; // 세대당 업무추진비 (원)

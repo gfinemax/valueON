@@ -1,5 +1,6 @@
 "use client";
 
+import { commercialId } from "@/lib/commercial-sale";
 import { AnalysisResult } from "@/types";
 import { useState } from "react";
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
@@ -23,7 +24,7 @@ export function PricingResultTable({ pricing }: PricingResultTableProps) {
     const handleSort = (key: SortKey) => {
         setSorts(prev => {
             const existingIndex = prev.findIndex(s => s.key === key);
-            let newSorts = [...prev];
+            const newSorts = [...prev];
 
             if (existingIndex === 0) {
                 // If clicking the primary sort column, toggle its order
@@ -72,7 +73,7 @@ export function PricingResultTable({ pricing }: PricingResultTableProps) {
         return 0;
     });
 
-    const SortButton = ({ column, label }: { column: SortKey; label: string }) => {
+    const renderSortButton = (column: SortKey, label: string) => {
         const sortIndex = sorts.findIndex(s => s.key === column);
         const currentSort = sorts[sortIndex];
         const isSorted = sortIndex !== -1;
@@ -107,19 +108,19 @@ export function PricingResultTable({ pricing }: PricingResultTableProps) {
                     <thead>
                         <tr className="border-b border-stone-200 text-stone-500 text-xs">
                             <th className="py-2 md:py-3 text-center font-medium whitespace-nowrap px-1 md:px-2">
-                                <SortButton column="unitName" label="Type" />
+                                {renderSortButton("unitName", "Type")}
                             </th>
                             {/* <th className="py-2 md:py-3 text-center font-medium whitespace-nowrap px-1 md:px-2">
-                                <SortButton column="supplyArea" label="평형" />
+                                {renderSortButton("supplyArea", "평형")}
                             </th> */}
                             <th className="py-2 md:py-3 text-center font-medium whitespace-nowrap px-1 md:px-2">
-                                <SortButton column="tier" label="Category" />
+                                {renderSortButton("tier", "Category")}
                             </th>
                             <th className="py-2 md:py-3 text-center font-medium whitespace-nowrap px-1 md:px-2">
-                                <SortButton column="totalPrice" label="Price" />
+                                {renderSortButton("totalPrice", "Price")}
                             </th>
                             <th className="py-2 md:py-3 text-center font-medium whitespace-nowrap px-1 md:px-2">
-                                <SortButton column="pricePerPyung" label="Per Pyung" />
+                                {renderSortButton("pricePerPyung", "Per Pyung")}
                             </th>
                         </tr>
                     </thead>
@@ -138,14 +139,14 @@ export function PricingResultTable({ pricing }: PricingResultTableProps) {
                                         item.tier === '2nd' ? 'bg-[#f3e8fd] text-[#7627bb]' :
                                             'bg-stone-100 text-stone-600'
                                         }`}>
-                                        {item.tier === '1st' ? "1차" : item.tier === '2nd' ? "2차" : "일반"}
+                                        {item.tier === '1st' ? "1차" : item.tier === '2nd' ? "2차" : item.allocationId === commercialId ? "기타" : "일반"}
                                     </span>
                                 </td>
                                 <td className="py-2 md:py-3 text-center text-sm text-stone-800 whitespace-nowrap px-1 md:px-2 tracking-tighter">
                                     {formatKrwEok(item.totalPrice)}
                                 </td>
                                 <td className="py-2 md:py-3 text-center text-sm text-stone-800 whitespace-nowrap px-1 md:px-2 tracking-tighter">
-                                    {formatKrwMan(item.pricePerPyung)}
+                                    {item.allocationId === commercialId ? "반영액 기준 " : ""}{formatKrwMan(item.pricePerPyung)}
                                 </td>
                             </tr>
                         ))}

@@ -1,3 +1,4 @@
+import { commercialDefaults } from "@/lib/commercial-sale";
 import { AnalysisInputs, CostCategory, UnitType, UnitAllocation, IncomeCategoryMetadata } from "@/types";
 
 const defaultAdvancedCategories: CostCategory[] = [
@@ -124,6 +125,7 @@ const defaultIncomeCategoryMetadata: IncomeCategoryMetadata[] = [
 ];
 
 export const defaultValues: AnalysisInputs = {
+    commercialSale: commercialDefaults,
     projectTarget: {
         totalLandArea: 3876,
         privateLandArea: 3483,

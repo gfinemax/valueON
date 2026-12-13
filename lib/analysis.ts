@@ -1,5 +1,6 @@
 import { AnalysisInputs, AnalysisResult, CostItem } from "@/types";
 import { getCategoryHexColor } from "@/lib/colors";
+import { calculateCommercialSale, commercialId, commercialName } from "@/lib/commercial-sale";
 
 type CostCalculationContext = {
   projectTarget: AnalysisInputs["projectTarget"];
@@ -67,7 +68,8 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   const getUnitName = (typeId: string) =>
     inputs.unitTypes.find((unitType) => unitType.id === typeId)?.name || "?";
 
-  let generalRevenue = 0;
+  const commercial = calculateCommercialSale(inputs.commercialSale);
+  let generalRevenue = commercial.applied;
 
   inputs.unitAllocations
     .filter((allocation) => allocation.tier === "General")
@@ -144,7 +146,7 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
     (pricing) => pricing.unitName.includes("84") && pricing.tier === "1st"
   );
 
-  let totalRevenue = 0;
+  let totalRevenue = commercial.applied;
 
   inputs.unitAllocations.forEach((allocation) => {
     const unitType = inputs.unitTypes.find((unit) => unit.id === allocation.unitTypeId);
@@ -251,6 +253,17 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
       ? second.price.totalPrice - Math.max(...firsts.map(pair => pair.first.price.totalPrice)) : null);
   });
   totalRevenue = baseRevenue + allocatedTotal;
+  if (commercial.applied > 0) {
+    calculatedUnitPricing.push({
+      allocationId: commercialId,
+      unitName: commercialName,
+      tier: "General",
+      supplyArea: Number(commercial.area.toFixed(2)),
+      totalPrice: commercial.applied,
+      pricePerPyung: commercial.applied / commercial.area,
+      revenueContribution: commercial.applied,
+    });
+  }
 
   return {
     deficitAllocation: { enabled, scope, comparisons, secondComparisons, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },

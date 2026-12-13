@@ -38,6 +38,7 @@ export default function IncomePage() {
         updateUnitTypeName,
         addUnitAllocation,
         addMiscIncomeItem,
+        saveCommercialSale,
         deleteUnitAllocation,
         result
     } = useCalculator();
@@ -144,6 +145,8 @@ export default function IncomePage() {
                         onExpand: () => setExpanded(true),
                     }}
                     onAddMiscIncomeItem={addMiscIncomeItem}
+                    commercialSale={inputs.commercialSale}
+                    onSaveCommercialSale={saveCommercialSale}
                     summaryContent={
                         <UnitMixStats
                             unitTypes={inputs.unitTypes}

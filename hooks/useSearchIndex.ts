@@ -1,5 +1,7 @@
 "use client";
 
+import { commercialId } from "@/lib/commercial-sale";
+
 import { useMemo } from "react";
 import { AnalysisInputs, AnalysisResult, CostCategory, CostItem } from "@/types";
 
@@ -69,12 +71,12 @@ export function useSearchIndex({ inputs, result }: UseSearchIndexProps) {
 
         // 4. Index Pricing Results
         result.unitPricing?.forEach((pricing) => {
-            const tierLabel = pricing.tier === '1st' ? '1차' : pricing.tier === '2nd' ? '2차' : '일반';
+            const tierLabel = pricing.allocationId === commercialId ? "기타수입" : pricing.tier === '1st' ? '1차' : pricing.tier === '2nd' ? '2차' : '일반';
             index.push({
                 id: `pricing-${pricing.allocationId}`,
                 type: 'pricing',
                 label: `${pricing.unitName} (${tierLabel})`,
-                sublabel: `분양가`,
+                sublabel: pricing.allocationId === commercialId ? "사업수지 반영액" : "분양가",
                 value: pricing.totalPrice,
                 route: '/',
                 anchor: 'revenue-section',

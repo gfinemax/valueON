@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { AnalysisInputs, CostCategory, CostItem, FundingCategory, FundingPlanItem, HouseholdScenarioAction, MemberTier, UnitAllocation, UnitType } from "@/types";
 import { applyHouseholdPresetToInputs, snapshotHouseholds, updateHouseholdScenario } from "@/lib/household-allocation";
 import { applyContributionPlan, currentContributionPlan, planMemberRate } from "@/lib/contribution-plan";
-import type { ContributionPlan } from "@/types";
+import type { CommercialSale, ContributionPlan } from "@/types";
 import { defaultValues, SECOND_MEMBER_PRICE_PER_PYUNG } from "@/constants/defaultValues";
 import { calculateAnalysisResult } from "@/lib/analysis";
 import { recommendCalculationBasis } from "@/utils/calculation-basis";
@@ -1186,6 +1186,7 @@ export function useCalculator() {
         updateUnitTypeName,
         addUnitAllocation,
         addMiscIncomeItem,
+        saveCommercialSale: (commercialSale: CommercialSale) => setInputs(prev => ({ ...prev, commercialSale })),
         deleteUnitAllocation,
         updateUnitAllocation,
         updateUnitTypeTotalUnits,

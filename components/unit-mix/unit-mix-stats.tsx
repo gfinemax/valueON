@@ -1,6 +1,7 @@
 "use client";
 
 import { UnitType, UnitAllocation, AnalysisResult } from "@/types";
+import { commercialId } from "@/lib/commercial-sale";
 import { formatKrwEok } from "@/utils/currency";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import { ClientOnlyChart } from "@/components/client-only-chart";
@@ -74,8 +75,9 @@ export function UnitMixStats({ unitTypes, allocations, unitPricing }: UnitMixSta
         }
     });
     const miscAllocations = allocations.filter(a => miscTypeIds.includes(a.unitTypeId));
-    const miscCount = miscAllocations.reduce((sum, a) => sum + a.count, 0);
-    let miscRevenue = 0;
+    const commercial = unitPricing?.find(row => row.allocationId === commercialId);
+    const miscCount = miscAllocations.reduce((sum, a) => sum + a.count, commercial ? 1 : 0);
+    let miscRevenue = commercial?.totalPrice ?? 0;
     miscAllocations.forEach(alloc => {
         const ut = unitTypes.find(u => u.id === alloc.unitTypeId);
         if (ut && alloc.targetPricePerPyung) {
@@ -125,7 +127,7 @@ export function UnitMixStats({ unitTypes, allocations, unitPricing }: UnitMixSta
                         tone: "accent",
                     },
                     {
-                        label: "일반/임대 수입",
+                        label: "일반·임대·기타 수입",
                         value: formatEok(marketRevenue),
                         description: `일반분양 ${tierStats[2]?.count ?? 0}세대 / 임대 ${rentalCount}세대${miscCount > 0 ? ` / 기타 ${miscCount}건` : ""}`,
                     },
