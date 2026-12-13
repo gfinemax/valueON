@@ -4,9 +4,9 @@ import { useId, useState } from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { calculateAnalysisResult } from "@/lib/analysis";
-import { applyContributionPlan, currentContributionPlan } from "@/lib/contribution-plan";
+import { applyContributionPlan, changedRates, currentContributionPlan } from "@/lib/contribution-plan";
 import { formatKoreanCurrency, formatKrwEok } from "@/utils/currency";
-import type { AnalysisInputs, AnalysisResult, ContributionPlan } from "@/types";
+import type { AnalysisInputs, AnalysisResult, ContributionPlan, MemberComparison } from "@/types";
 import s from "./contribution.module.css";
 
 export function DeficitAllocationSwitch({ enabled, isEditMode, onEnabledChange }: {
@@ -46,7 +46,7 @@ function NumberField({ label, value, unit, change, step = 1, min = 0 }: {
 }
 
 // Only combine types if a household would see exactly the same amounts.
-function groupComparisons(rows: NonNullable<AnalysisResult["deficitAllocation"]>["comparisons"]) {
+function groupComparisons(rows: MemberComparison[]) {
     const groups = new Map<string, typeof rows[number]>();
     for (const row of rows) {
         const key = [row.area, row.base, row.extra, row.difference].join("/");
@@ -56,6 +56,23 @@ function groupComparisons(rows: NonNullable<AnalysisResult["deficitAllocation"]>
             : { ...row });
     }
     return Array.from(groups.values());
+}
+
+function PriceTable({ rows, gap }: { rows: MemberComparison[]; gap: number }) {
+    return <>
+        <div className={s.scroll}>
+            <table><thead><tr>{["평형", "세대수", "평당가", "기준 분담금", "추가분담금", "최종 분담금", "2차 − 1차"].map(label =>
+                <th key={label}>{label}</th>)}</tr></thead>
+                <tbody>{rows.map((row, i) => <tr key={i}>
+                    <th>{row.name.endsWith("평") ? row.name : row.name + " · " + row.area + "평"}</th><td>{row.count}</td>
+                    {[row.base / row.area, row.base, row.extra, row.final].map((value, j) =>
+                        <td key={j} title={formatKoreanCurrency(Math.round(value)) + "원"}>{man(value)}</td>)}
+                    <td className={row.difference !== null && Math.round(row.difference) < gap ? s.error : ""}>{row.difference === null ? "—" : man(row.difference)}</td>
+                </tr>)}</tbody>
+            </table>
+        </div>
+        {!rows.length && <p>배정된 조합원이 없습니다.</p>}
+    </>;
 }
 
 export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, onSave }: Props) {
@@ -69,12 +86,13 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
     const plan = draft ?? saved ?? current;
     const dirty = !!draft;
     const preview = dirty || slot !== "current";
-    const reprice = (slot !== "current" && (!!saved || dirty)) || plan.rate !== current.rate ||
-        plan.premium18 !== current.premium18 || plan.premium25 !== current.premium25;
-    const valid = plan.rate > 0 && [plan.rate, plan.gap, plan.premium18, plan.premium25]
-        .every(n => Number.isFinite(n) && n >= 0) &&
+    const changes = changedRates(inputs, plan);
+    const reprice = changes.first || changes.second;
+    const changedTier = changes.first && changes.second ? "1·2차" : changes.second ? "2차" : "1차";
+    const valid = plan.rate > 0 && plan.secondRate > 0 &&
+        [plan.rate, plan.secondRate, plan.gap, plan.premium18, plan.premium25].every(n => Number.isFinite(n) && n >= 0) &&
         Number.isSafeInteger(Math.round(plan.gap)) &&
-        plan.rate * (1 + Math.max(plan.premium18, plan.premium25) / 100) < Number.MAX_SAFE_INTEGER / 10000;
+        Math.max(plan.rate, plan.secondRate) * (1 + Math.max(plan.premium18, plan.premium25) / 100) < Number.MAX_SAFE_INTEGER / 10000;
     const display = preview && valid ? calculateAnalysisResult(applyContributionPlan(inputs, plan, reprice)) : result;
     const a = display.deficitAllocation;
     if (!a) return null;
@@ -141,11 +159,13 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                 <summary><SlidersHorizontal size={17} />분담금 설정<ChevronDown size={18} /></summary>
                 <fieldset disabled={!canEdit}>
                     <div className={s.row}><span>총사업비 · 지출 연동</span><b>{formatKrwEok(cost, 2)}</b></div>
-                    <NumberField label="기준 평당가" value={Number((plan.rate / 10000).toFixed(5))} unit="만원" step={50} min={1}
+                    <NumberField label="1차 기준 평당가" value={Number((plan.rate / 10000).toFixed(5))} unit="만원" step={50} min={1}
                         change={v => update({ rate: Math.round(v * 10000) })} />
-                    {type84 && <NumberField label={type84.area + "평 기준가"} unit="억원" step={0.1} min={0.0001}
+                    {type84 && <NumberField label={"1차 " + type84.area + "평 기준가"} unit="억원" step={0.1} min={0.0001}
                         value={Number((plan.rate * type84.area / 1e8).toFixed(6))}
                         change={value => update({ rate: value * 1e8 / type84.area })} />}
+                    <NumberField label="2차 기준 평당가" value={plan.secondRate / 10000} unit="만원" step={50} min={1}
+                        change={v => update({ secondRate: Math.round(v * 10000) })} />
                     <hr />
                     <b>평형별 가중치</b>
                     <div className={s.weights}>
@@ -153,6 +173,11 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                         <NumberField label="25평형" unit="%" value={plan.premium25} change={v => update({ premium25: v })} />
                         <label>34평형<span className={s.input}><input disabled value="0" readOnly /><span>%</span></span></label>
                     </div>
+                    <label>1·2차 동일 가중치 적용
+                        <Switch aria-label="1·2차 동일 가중치 적용" checked={plan.sharePremiums} disabled={!canEdit}
+                            onCheckedChange={sharePremiums => update({ sharePremiums })} />
+                    </label>
+                    <p>{plan.sharePremiums ? "1·2차 각각의 기준 평당가에 가중치를 적용합니다." : "2차는 모든 평형에 기준 평당가를 동일하게 적용합니다."}</p>
                     <hr />
                     <DeficitAllocationSwitch enabled={plan.enabled} isEditMode={canEdit} onEnabledChange={enabled => update({ enabled })} />
                     <NumberField label="최소 차액" value={plan.gap / 1e8} unit="억원" step={0.1}
@@ -167,7 +192,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                 {isEditMode && !unlocked && <p>현재안 변경과 대안 적용에는 평형별 배정 관리자 PIN이 필요합니다. 대안 작성과 저장은 잠금 상태에서도 가능합니다.</p>}
                 {!isEditMode && <p>현재안은 상단에서 잠금을 해제하고, 대안은 편집 모드에서 변경할 수 있습니다.</p>}
                 {canEdit && <p>{!valid ? "평당가는 0보다 크게, 나머지는 0 이상으로 입력하세요. 현재안 결과를 표시합니다." :
-                    preview ? "적용 전에는 기존 수입이 유지됩니다. " + (reprice ? "적용 시 1차 개별 단가를 가중치 기준으로 교체합니다." : "개별 단가는 유지됩니다.") : "값을 바꾸면 결과를 먼저 확인할 수 있습니다."}</p>}
+                    preview ? "적용 전에는 기존 수입이 유지됩니다. " + (reprice ? "적용 시 " + changedTier + " 개별 단가를 위 기준으로 다시 계산합니다." : "개별 단가는 유지됩니다.") : "값을 바꾸면 결과를 먼저 확인할 수 있습니다."}</p>}
                 {slot !== "current" && !saved && <p>저장 전인 대안입니다. 현재안의 설정을 기준으로 시작합니다.</p>}
                 {isEditMode && preview && <div className={s.actions}>
                     <button onClick={() => { setDrafts(prev => ({ ...prev, [slot]: undefined })); setMessage(""); }}>변경 취소</button>
@@ -179,18 +204,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
             <div className={s.results}>
                 <article>
                     <div className={s.row}><h3>평형별 1차 분담금</h3><small>세대당 · 단위 만원</small></div>
-                    <div className={s.scroll}>
-                        <table><thead><tr>{["평형", "세대수", "평당가", "기준 분담금", "추가분담금", "최종 분담금", "2차와 차액"].map(label =>
-                            <th key={label}>{label}</th>)}</tr></thead>
-                            <tbody>{rows.map((row, i) => <tr key={i}>
-                                <th>{row.name.endsWith("평") ? row.name : row.name + " · " + row.area + "평"}</th><td>{row.count}</td>
-                                {[row.base / row.area, row.base, row.extra, row.final].map((value, j) =>
-                                    <td key={j} title={formatKoreanCurrency(Math.round(value)) + "원"}>{man(value)}</td>)}
-                                <td className={violations.includes(row) ? s.error : ""}>{row.difference === null ? "—" : man(row.difference)}</td>
-                            </tr>)}</tbody>
-                        </table>
-                    </div>
-                    {!a.comparisons.length && <p>배정된 1차 조합원이 없습니다.</p>}
+                    <PriceTable rows={rows} gap={gap} />
                     {!!violations.length && <p className={s.error}>{violations.map(row => row.name).join(", ")}의 차액이 {formatKrwEok(gap, 4)} 미만입니다. 기본 단가를 확인하세요.</p>}
                     {a.scope === "all" && a.enabled && <p>1차 추가분담금 {formatKrwEok(a.allocatedTotal - secondExtra, 2)} · 2차 추가분담금 {formatKrwEok(Math.max(0, secondExtra), 2)}</p>}
                     <div className={a.remainingDeficit > 0 ? s.warning : s.ok}>
@@ -199,6 +213,10 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                             a.remainingDeficit > 0 ? "배분 후 " + formatKoreanCurrency(Math.round(a.remainingDeficit)) + "원이 부족합니다. 최소 차액과 배분 대상을 확인하세요." :
                             a.deficit === 0 ? "기본 수입으로 총사업비를 충당합니다." : a.memberCount + "세대에 배분해 총사업비를 충당합니다."}
                     </div>
+                </article>
+                <article>
+                    <div className={s.row}><h3>평형별 2차 분담금</h3><small>세대당 · 단위 만원</small></div>
+                    <PriceTable rows={groupComparisons(a.secondComparisons)} gap={gap} />
                 </article>
                 <article>
                     <div className={s.row}><h3>1차 최종 분담금 구성</h3><div className={s.legend}><span>기준 분담금</span><span>추가분담금</span></div></div>

@@ -1,5 +1,6 @@
 import type { AnalysisInputs, HouseholdScenario, HouseholdScenarioAction, HouseholdScenarios, HouseholdTargets, MemberTier, UnitAllocation, UnitType } from "@/types";
-import { defaultValues, firstMemberRate, secondMemberRate } from "@/constants/defaultValues";
+import { defaultValues, weightedMemberRate, SECOND_MEMBER_PRICE_PER_PYUNG } from "@/constants/defaultValues";
+import { currentContributionPlan, planMemberRate } from "@/lib/contribution-plan";
 
 const isResidential = (type: UnitType) => type.category === "APARTMENT" || type.category === "RENTAL";
 
@@ -255,14 +256,13 @@ export function applyHouseholdScenario(inputs: AnalysisInputs, plan: HouseholdSc
         supplyArea: type.supplyArea,
         totalUnits: counts.get(type.id) ?? 0,
     }));
+    const pricing = currentContributionPlan(inputs);
     const allocations = plan.unitAllocations.map((allocation) => {
         const current = currentAllocations.get(allocation.id);
-        const preset = plan.usePresetPrices && defaultValues.unitAllocations.find(row => row.id === allocation.id);
-        if (preset) {
-            const rates = inputs.contributionRates;
-            const targetPricePerPyung = rates && allocation.tier === "1st"
-                ? firstMemberRate(allocation.unitTypeId, rates.rate, { 18: rates.premium18, 25: rates.premium25 })
-                : preset.targetPricePerPyung;
+        const preset = plan.usePresetPrices ? defaultValues.unitAllocations.find(row => row.id === allocation.id) : undefined;
+        if (preset || (!current && allocation.tier !== "General")) {
+            const targetPricePerPyung = allocation.tier === "General" ? preset?.targetPricePerPyung
+                : planMemberRate(pricing, allocation.unitTypeId, allocation.tier);
             return { ...allocation, targetPricePerPyung, note: current?.note ?? allocation.note };
         }
         return { ...allocation, ...current, count: allocation.count };
@@ -302,7 +302,7 @@ function createHouseholdAllocation(allocations: UnitAllocation[], unitTypeId: st
     for (let suffix = 2; allocations.some((row) => row.id === id); suffix++) id = `${baseId}-${suffix}`;
     return {
         id, unitTypeId, tier, count,
-        targetPricePerPyung: tier === "1st" ? firstMemberRate(unitTypeId) : tier === "2nd" ? secondMemberRate(unitTypeId) : 13000000,
+        targetPricePerPyung: tier === "1st" ? weightedMemberRate(unitTypeId) : tier === "2nd" ? weightedMemberRate(unitTypeId, SECOND_MEMBER_PRICE_PER_PYUNG) : 13000000,
     };
 }
 
@@ -316,7 +316,9 @@ export function updateHouseholdCountInInputs(inputs: AnalysisInputs, unitTypeId:
             ? { ...allocation, count: allocation.id === firstAllocation?.id ? count : 0 }
             : allocation);
     if (!allocations.some((allocation) => allocation.unitTypeId === unitTypeId && allocation.tier === tier)) {
-        allocations = [...allocations, createHouseholdAllocation(allocations, unitTypeId, tier, count)];
+        const added = createHouseholdAllocation(allocations, unitTypeId, tier, count);
+        if (tier !== "General") added.targetPricePerPyung = planMemberRate(currentContributionPlan(inputs), unitTypeId, tier);
+        allocations = [...allocations, added];
     }
     const unitTypes = inputs.unitTypes.map((type) => type.id === unitTypeId ? {
         ...type,

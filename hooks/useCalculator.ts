@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { AnalysisInputs, CostCategory, CostItem, FundingCategory, FundingPlanItem, HouseholdScenarioAction, MemberTier, UnitAllocation, UnitType } from "@/types";
 import { applyHouseholdPresetToInputs, snapshotHouseholds, updateHouseholdScenario } from "@/lib/household-allocation";
-import { applyContributionPlan } from "@/lib/contribution-plan";
+import { applyContributionPlan, currentContributionPlan, planMemberRate } from "@/lib/contribution-plan";
 import type { ContributionPlan } from "@/types";
 import { defaultValues } from "@/constants/defaultValues";
 import { calculateAnalysisResult } from "@/lib/analysis";
@@ -11,7 +11,7 @@ import { getSupabaseConfig, getSupabaseHeaders, householdAdminRequest, Household
 
 const STORAGE_KEY = "valueon-calculator-data-v11";
 const LEGACY_STORAGE_KEYS = ["valueon-calculator-data-v9", "valueon-calculator-data-v10"];
-const PERSISTED_DATA_VERSION = 14;
+const PERSISTED_DATA_VERSION = 15;
 type HouseholdAdminSession = { token: string; expiresAt: number };
 
 type PersistedCalculatorData = {
@@ -41,12 +41,18 @@ function parsePersistedInputs(raw: string | null): PersistedCalculatorData | nul
 function normalizePersistedData(saved: PersistedCalculatorData) {
     const inputs = normalizeInputs(saved.inputs ?? {}, { preserveSavedDefaultItemBasis: (saved.version ?? 0) >= 11 });
     const version = saved.version ?? 0;
-    if (version >= 14) return inputs;
+    if (version >= 15) return inputs;
+    const plan = currentContributionPlan(inputs);
+    const alternatives = { ...inputs.contributionAlternatives };
+    for (const slot of ["one", "two"] as const) {
+        if (alternatives[slot]) alternatives[slot] = { ...plan, ...alternatives[slot] };
+    }
 
     // Upgrade the previous preset once, preserving prices entered for individual types.
     const presets = new Map(defaultValues.unitAllocations.map(a => [a.id, a]));
     return {
         ...inputs,
+        contributionAlternatives: alternatives,
         unitAllocations: inputs.unitAllocations.map(a => {
             const preset = presets.get(a.id);
             if (!preset || preset.tier !== a.tier || preset.unitTypeId !== a.unitTypeId) return a;
@@ -56,11 +62,15 @@ function normalizePersistedData(saved: PersistedCalculatorData) {
                 (version === 13 && a.unitTypeId === "unit-49a" && a.targetPricePerPyung === 33_000_000) ||
                 (version === 13 && a.unitTypeId.startsWith("unit-59") && a.targetPricePerPyung === 31_500_000)
             );
-            const previousSecond = a.tier === "2nd" && a.unitTypeId === "unit-49a" && (
-                (version < 13 && a.targetPricePerPyung === 55_000_000) ||
-                (version === 13 && a.targetPricePerPyung === 994_000_000 / 18)
-            );
-            return previousFirst || previousSecond ? { ...a, targetPricePerPyung: preset.targetPricePerPyung } : a;
+            if (a.tier === "2nd") {
+                const previous18 = version === 13 ? 994_000_000 / 18 : 1_010_200_000 / 18;
+                const wasMinimumPrice = version >= 13 && a.unitTypeId === "unit-49a" &&
+                    Math.abs((a.targetPricePerPyung ?? 0) - previous18) < 1;
+                if (a.targetPricePerPyung === 55_000_000 || wasMinimumPrice) {
+                    return { ...a, targetPricePerPyung: planMemberRate(plan, a.unitTypeId, "2nd") };
+                }
+            }
+            return previousFirst ? { ...a, targetPricePerPyung: preset.targetPricePerPyung } : a;
         }),
     };
 }
@@ -1005,7 +1015,7 @@ export function useCalculator() {
                 unitTypeId,
                 tier,
                 count: 0,
-                targetPricePerPyung: 0,
+                targetPricePerPyung: tier === "General" ? 0 : planMemberRate(currentContributionPlan(prev), unitTypeId, tier),
             };
             return {
                 ...prev,

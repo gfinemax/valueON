@@ -84,7 +84,8 @@ const defaultAdvancedCategories: CostCategory[] = [
 ];
 
 export const FIRST_MEMBER_PRICE_PER_PYUNG = 30_000_000;
-export const FIRST_MEMBER_PREMIUM = { 18: 13, 25: 7 } as const;
+export const SECOND_MEMBER_PRICE_PER_PYUNG = 55_000_000;
+export const MEMBER_PREMIUM = { 18: 13, 25: 7 } as const;
 
 export const householdPreset = [
     { key: "49a", name: "49A형", area: 18, exclusive: 49, first: 13, second: 7, rental: 0 },
@@ -96,14 +97,10 @@ export const householdPreset = [
 ];
 
 // Keep the nominal class premium when the precise supply area is edited.
-export function firstMemberRate(unitTypeId: string, baseRate = FIRST_MEMBER_PRICE_PER_PYUNG, premiums: Record<18 | 25, number> = FIRST_MEMBER_PREMIUM) {
+export function weightedMemberRate(unitTypeId: string, baseRate = FIRST_MEMBER_PRICE_PER_PYUNG, premiums: Record<18 | 25, number> = MEMBER_PREMIUM) {
     const area = householdPreset.find(row => `unit-${row.key}` === unitTypeId)?.area;
     const percent = 100 + (area === 18 || area === 25 ? premiums[area] : 0);
     return baseRate * percent / 100;
-}
-
-export function secondMemberRate(unitTypeId: string) {
-    return unitTypeId === "unit-49a" ? (firstMemberRate(unitTypeId) * 18 + 400_000_000) / 18 : 55_000_000;
 }
 
 const defaultUnitTypes: UnitType[] = householdPreset.flatMap<UnitType>((row) => [
@@ -113,8 +110,8 @@ const defaultUnitTypes: UnitType[] = householdPreset.flatMap<UnitType>((row) => 
 defaultUnitTypes.push({ id: "u-misc", name: "기타 수입 항목", supplyArea: 1, exclusiveAreaM2: 0, category: "MISC", totalUnits: 1000 });
 
 const defaultUnitAllocations: UnitAllocation[] = householdPreset.flatMap<UnitAllocation>((row) => [
-    { id: `alloc-${row.key}-1st`, unitTypeId: `unit-${row.key}`, tier: "1st", count: row.first, targetPricePerPyung: firstMemberRate(`unit-${row.key}`) },
-    { id: `alloc-${row.key}-2nd`, unitTypeId: `unit-${row.key}`, tier: "2nd", count: row.second, targetPricePerPyung: secondMemberRate(`unit-${row.key}`) },
+    { id: `alloc-${row.key}-1st`, unitTypeId: `unit-${row.key}`, tier: "1st", count: row.first, targetPricePerPyung: weightedMemberRate(`unit-${row.key}`) },
+    { id: `alloc-${row.key}-2nd`, unitTypeId: `unit-${row.key}`, tier: "2nd", count: row.second, targetPricePerPyung: weightedMemberRate(`unit-${row.key}`, SECOND_MEMBER_PRICE_PER_PYUNG) },
     { id: `alloc-${row.key}-rental`, unitTypeId: `rental-${row.key}`, tier: "General", count: row.rental, targetPricePerPyung: 13000000, note: "건축비만 반영 (토지비 제외)" },
 ]);
 

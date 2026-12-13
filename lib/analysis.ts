@@ -231,20 +231,29 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
     pricing.pricePerPyung += pricing.additionalPricePerPyung;
     pricing.revenueContribution = pricing.totalPrice * (allocation?.count ?? 0);
   });
-  const comparisons = pairs.map(({ first, seconds }) => ({
-    count: first.count,
-    name: first.type.name,
-    is84: first.type.exclusiveAreaM2 === 84 || first.type.name.includes("84"),
-    area: first.type.supplyArea,
-    base: first.price.baseTotalPrice!,
-    extra: first.extra,
-    final: first.price.totalPrice,
-    difference: seconds.length ? Math.min(...seconds.map(m => m.price.totalPrice)) - first.price.totalPrice : null,
-  }));
+  function memberRow(member: typeof members[number], difference: number | null) {
+    return {
+      count: member.count,
+      name: member.type.name,
+      is84: member.type.exclusiveAreaM2 === 84 || member.type.name.includes("84"),
+      area: member.type.supplyArea,
+      base: member.price.baseTotalPrice!,
+      extra: member.extra,
+      final: member.price.totalPrice,
+      difference,
+    };
+  }
+  const comparisons = pairs.map(({ first, seconds }) => memberRow(first,
+    seconds.length ? Math.min(...seconds.map(m => m.price.totalPrice)) - first.price.totalPrice : null));
+  const secondComparisons = members.filter(m => m.price.tier === "2nd").map(second => {
+    const firsts = pairs.filter(pair => pair.first.type.id === second.type.id);
+    return memberRow(second, firsts.length
+      ? second.price.totalPrice - Math.max(...firsts.map(pair => pair.first.price.totalPrice)) : null);
+  });
   totalRevenue = baseRevenue + allocatedTotal;
 
   return {
-    deficitAllocation: { enabled, scope, comparisons, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },
+    deficitAllocation: { enabled, scope, comparisons, secondComparisons, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },
     totalProjectCost,
     costPerPyung,
     estimatedPrices: {
