@@ -14,7 +14,7 @@ export interface ContributionPlan {
   premium18: number;
   premium25: number;
   gap: number;
-  scope: "first" | "all" | "firstThenAll" | "firstThenSecond";
+  scope: "first" | "second" | "all" | "firstThenAll" | "firstThenSecond";
   residualBasis?: ContributionPlan["basis"];
   basis: "area" | "equal" | "price";
   enabled: boolean;

@@ -3,6 +3,7 @@ import type { AnalysisInputs, ContributionPlan } from "@/types";
 
 export const scopeLabels: Record<ContributionPlan["scope"], string> = {
   first: "1차 조합원만",
+  second: "2차 조합원만",
   all: "전체 조합원",
   firstThenSecond: "1차 우선 → 2차 조합원",
   firstThenAll: "1차 우선 → 전체 조합원",

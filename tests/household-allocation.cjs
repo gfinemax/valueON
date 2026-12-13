@@ -374,6 +374,30 @@ for (const scope of ['firstThenSecond', 'firstThenAll']) {
         assert.equal(calculateAnalysisResult({...applied,allocateDeficitToMembers:false}).deficitAllocation.allocatedTotal,0);
     }
 }
+for (const basis of ['area', 'equal', 'price']) {
+    const plan = {...currentContributionPlan(stagedInputs), scope:'second', basis};
+    const applied = applyContributionPlan(stagedInputs, plan, false);
+    assert.deepEqual(currentContributionPlan(normalizePersistedData({version:16, inputs:applied})), plan);
+    const result = calculateAnalysisResult(applied);
+    const a = result.deficitAllocation;
+    assert.equal(a.memberCount, 94);
+    assert.equal(a.memberArea, 2625);
+    assert.equal(a.remainingDeficit, 0);
+    assert.equal(a.residualAllocated, 0);
+    assert.equal(result.totalRevenue, result.totalProjectCost);
+    assert.ok(result.unitPricing.every(p=>p.tier==='2nd' || p.additionalContribution===0));
+    assert.ok(a.comparisons.every(r=>r.final===r.base && r.difference>=plan.gap));
+    const weight = r => basis==='area' ? r.area : basis==='equal' ? 1 : r.base;
+    const totalWeight = a.secondComparisons.reduce((sum,r)=>sum+weight(r)*r.count,0);
+    for (const r of a.secondComparisons) {
+        assert.ok(Math.abs(r.extra - a.deficit*weight(r)/totalWeight)<0.001);
+    }
+    const empty = calculateAnalysisResult({...applied,unitAllocations:applied.unitAllocations.filter(a=>a.tier!=='2nd')}).deficitAllocation;
+    assert.equal(empty.memberCount,0);
+    assert.equal(empty.remainingDeficit,empty.deficit);
+    assert.equal(calculateAnalysisResult({...applied,allocateDeficitToMembers:false}).deficitAllocation.allocatedTotal,0);
+}
+console.log('PASS: second tier only, full deficit, all three bases, no eligible units, persistence');
 const noSecond = {...stagedInputs, deficitScope:'firstThenSecond',
     unitAllocations:stagedInputs.unitAllocations.filter(a=>a.tier!=='2nd' && a.tier!=='1st')};
 assert.ok(calculateAnalysisResult(noSecond).deficitAllocation.remainingDeficit > 0);

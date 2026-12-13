@@ -103,7 +103,9 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
     const percent = (v: number) => cost > 0 ? Math.max(0, Math.min(100, v / cost * 100)) : 0;
     const rows = groupComparisons(a.comparisons);
     const type84 = a.comparisons.find(row => row.is84);
-    const max = Math.max(1, ...rows.map(row => row.final));
+    const secondRows = groupComparisons(a.secondComparisons);
+    const chartRows = a.scope === "second" ? secondRows : rows;
+    const max = Math.max(1, ...chartRows.map(row => row.final));
     const secondExtra = a.allocatedTotal - a.comparisons.reduce((sum, row) => sum + row.extra * row.count, 0);
     const violations = rows.filter(row => row.difference !== null && Math.round(row.difference) < gap);
     const update = (patch: Partial<ContributionPlan>) => {
@@ -184,12 +186,13 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                     <DeficitAllocationSwitch enabled={plan.enabled} isEditMode={canEdit} onEnabledChange={enabled => update({ enabled })} />
                     <NumberField label="최소 차액" value={plan.gap / 1e8} unit="억원" step={0.1}
                         change={v => update({ gap: Math.round(v * 1e8) })} />
-                    <label className={s.scope}>배분 대상<select value={plan.scope} onChange={e => update({ scope: e.target.value as ContributionPlan["scope"] })}>
+                    <label className={s.scope}>추가분담금 배분대상<select value={plan.scope} onChange={e => update({ scope: e.target.value as ContributionPlan["scope"] })}>
                         {Object.entries(scopeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                     </select></label>
                     <label>{staged ? "1차 배분 방식" : "배분 방식"}<select value={plan.basis} onChange={e => update({ basis: e.target.value as ContributionPlan["basis"] })}>
                         {basisOptions}
                     </select></label>
+                    {plan.scope === "second" && <p>1차는 기준 분담금을 유지하고, 부족금 전액을 2차 조합원에게만 배분합니다.</p>}
                     {staged && <>
                         <label>잔여액 배분<select value={plan.residualBasis ?? "area"} onChange={e => update({ residualBasis: e.target.value as ContributionPlan["basis"] })}>
                             {basisOptions}
@@ -225,11 +228,11 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                 </article>
                 <article>
                     <div className={s.row}><h3>2차조합원</h3><small>세대당 · 단위 만원</small></div>
-                    <PriceTable rows={groupComparisons(a.secondComparisons)} gap={gap} />
+                    <PriceTable rows={secondRows} gap={gap} />
                 </article>
                 <article>
-                    <div className={s.row}><h3>1차 최종 분담금 구성</h3><div className={s.legend}><span>기준 분담금</span><span>추가분담금</span></div></div>
-                    {rows.map((row, i) => <div className={s.bar} key={i}>
+                    <div className={s.row}><h3>{a.scope === "second" ? "2차" : "1차"} 최종 분담금 구성</h3><div className={s.legend}><span>기준 분담금</span><span>추가분담금</span></div></div>
+                    {chartRows.map((row, i) => <div className={s.bar} key={i}>
                         <b>{row.name}</b>
                         <div className={s.track}><i style={{ width: row.base / max * 100 + "%" }} /><i style={{ width: row.extra / max * 100 + "%" }} /></div>
                         <b>{formatKrwEok(row.final, 4)}</b>

@@ -188,7 +188,7 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   });
   const firstMembers = members.filter(m => m.price.tier === "1st");
   const seconds = members.filter(m => m.price.tier === "2nd");
-  const eligible = scope === "first" ? firstMembers : members;
+  const eligible = scope === "first" ? firstMembers : scope === "second" ? seconds : members;
   const memberArea = eligible.reduce((sum, m) => sum + m.area, 0);
   const memberCount = eligible.reduce((sum, m) => sum + m.count, 0);
   const gap = inputs.minimumMemberGap ?? 400_000_000;
@@ -228,7 +228,7 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
       weightLeft -= weight * member.count;
     }
   }
-  if (scope === "all") distribute(members, inputs.deficitBasis, false);
+  if (scope === "all" || scope === "second") distribute(eligible, inputs.deficitBasis, false);
   else distribute(firstMembers, inputs.deficitBasis, true);
   const afterFirst = remaining;
   if (scope === "firstThenSecond" || scope === "firstThenAll") {
