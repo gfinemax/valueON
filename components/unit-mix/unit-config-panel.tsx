@@ -52,7 +52,7 @@ function SupplyAreaInput({ type, onChange }: { type: UnitType; onChange: (area: 
     );
 }
 
-export function UnitConfigPanel({ inputs, visible, adjustmentOpen, canManage, isSaving, error, onAuthorize, onAdjustmentReview, onChange }: {
+export function UnitConfigPanel({ inputs, visible, adjustmentOpen, canManage, isSaving, error, onAuthorize, onUnlock, onAdjustmentReview, onChange }: {
     inputs: AnalysisInputs;
     visible: boolean;
     adjustmentOpen: boolean;
@@ -60,6 +60,7 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, canManage, is
     isSaving: boolean;
     error: string;
     onAuthorize: () => void;
+    onUnlock: (pin: string) => Promise<string | null>;
     onAdjustmentReview: () => void;
     onChange: (action: HouseholdScenarioAction) => Promise<boolean>;
 }) {
@@ -118,8 +119,10 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, canManage, is
         <section hidden={!visible} className="rounded-xl border border-slate-200 bg-white p-4 text-slate-900 sm:p-5">
             {adjustmentOpen && (
                 <HouseholdAdjustmentDialog
-                    choices={ids.map((id) => ({ id, plan: drafts[id] ?? plans[id] }))}
+                    choices={ids.map((id) => ({ id, plan: (canManage && drafts[id]) || plans[id] }))}
                     initialId={selected}
+                    canManage={canManage}
+                    onUnlock={onUnlock}
                     onReview={(id, next) => {
                         selectPlan(id);
                         if (next && !plans[id].locked) {

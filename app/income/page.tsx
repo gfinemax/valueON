@@ -68,7 +68,7 @@ export default function IncomePage() {
                                 <DialogTrigger asChild>
                                     <Button type="button" variant="outline" className="rounded-full px-2.5 text-xs font-bold"
                                         disabled={!isEditMode || !isLoaded || isHouseholdSaving} aria-label="세대수 조정"
-                                        title={isEditMode ? "세대수 조정 · 관리자 인증 필요" : "편집 모드에서 세대수를 조정할 수 있습니다"}>
+                                        title={isEditMode ? "세대수 조정 · 수정 시 관리자 인증" : "편집 모드에서 세대수 조정을 열 수 있습니다"}>
                                         <ArrowRightLeft aria-hidden />
                                         <span>세대수 조정</span>
                                     </Button>
@@ -89,7 +89,7 @@ export default function IncomePage() {
                         <UnitConfigPanel
                             inputs={inputs}
                             visible={isEditMode && showConfig}
-                            adjustmentOpen={showAdjustment && isHouseholdAdmin && !authorizeSettings}
+                            adjustmentOpen={showAdjustment && !authorizeSettings}
                             canManage={isHouseholdAdmin}
                             isSaving={isHouseholdSaving}
                             error={householdAdminError}
@@ -97,6 +97,7 @@ export default function IncomePage() {
                                 setAuthorizeSettings(true);
                                 setShowAdjustment(true);
                             }}
+                            onUnlock={unlockHouseholdAdmin}
                             onAdjustmentReview={() => {
                                 setShowConfig(true);
                                 setShowAdjustment(false);
@@ -104,7 +105,7 @@ export default function IncomePage() {
                             onChange={changeHouseholdScenario}
                         />
                     )}
-                    {showAdjustment && !isHouseholdAdmin && (
+                    {showAdjustment && authorizeSettings && (
                         <HouseholdAdminPinDialog onUnlock={async (pin) => {
                             const error = await unlockHouseholdAdmin(pin);
                             if (!error && authorizeSettings) {
