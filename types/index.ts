@@ -14,10 +14,12 @@ export interface ContributionPlan {
   premium18: number;
   premium25: number;
   gap: number;
+  weightedExtra34?: number;
+  enforceWeightedGap?: boolean;
   linkFirstTo34?: boolean;
   manualFirst?: Record<string, number>;
   fixedSecondTotal?: number;
-  scope: "fixedSecond" | "first" | "second" | "all" | "firstThenAll" | "firstThenSecond";
+  scope: "weightedFinal" | "fixedSecond" | "first" | "second" | "all" | "firstThenAll" | "firstThenSecond";
   residualBasis?: ContributionPlan["basis"];
   basis: "area" | "equal" | "price";
   enabled: boolean;
@@ -72,6 +74,8 @@ export interface AnalysisInputs {
   householdScenarios?: HouseholdScenarios;
   allocateDeficitToMembers?: boolean; // 공급면적 비율로 적자 추가분담금 배분
   deficitScope?: ContributionPlan["scope"];
+  weightedExtra34?: number;
+  enforceWeightedGap?: boolean;
   linkFirstTo34?: boolean;
   manualFirst?: Record<string, number>;
   fixedSecondTotal?: number;

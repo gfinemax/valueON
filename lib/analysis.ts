@@ -1,3 +1,5 @@
+import { householdPreset } from "@/constants/defaultValues";
+import { currentContributionPlan, DEFAULT_EXTRA_34, MAX_FINAL_34 } from "@/lib/contribution-plan";
 import { AnalysisInputs, AnalysisResult, CostItem } from "@/types";
 import { getCategoryHexColor } from "@/lib/colors";
 import { calculateCommercialSale, commercialId, commercialName } from "@/lib/commercial-sale";
@@ -204,12 +206,14 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   const eligible = scope === "first" ? firstMembers : scope === "second" ? seconds : members;
   const memberArea = eligible.reduce((sum, m) => sum + m.area, 0);
   const memberCount = eligible.reduce((sum, m) => sum + m.count, 0);
+  const weightedFinal = scope === "weightedFinal";
+  const enforceGap = inputs.enforceWeightedGap === true;
   const gap = inputs.minimumMemberGap ?? 400_000_000;
   const is34 = (type: typeof inputs.unitTypes[number]) =>
     type.supplyArea === 34 || type.exclusiveAreaM2 === 84 || type.name.includes("84");
   const pairs = firstMembers.map(first => {
     if (scope === "fixedSecond" && is34(first.type)) {
-      first.cap = Math.max(0, 1_300_000_000 - first.price.totalPrice);
+      first.cap = Math.max(0, MAX_FINAL_34 - first.price.totalPrice);
     }
     const matching = seconds.filter(m => m.type.id === first.type.id);
     for (const second of matching) {
@@ -247,7 +251,49 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
       weightLeft -= weight * member.count;
     }
   }
-  if (scope === "fixedSecond") {
+  if (weightedFinal) {
+    const plan = currentContributionPlan(inputs);
+    const reference = firstMembers.find(m => is34(m.type));
+    const base34 = reference?.price.totalPrice ?? plan.rate * 34;
+    const target34 = Math.min(MAX_FINAL_34, base34 + Math.max(0, plan.weightedExtra34 ?? DEFAULT_EXTRA_34));
+    const firstTargets = firstMembers.map(member => {
+      const area = member.type.supplyArea;
+      const nominal = householdPreset.find(row => "unit-" + row.key === member.type.id)?.area ?? area;
+      const premium = nominal === 18 ? plan.premium18 : nominal === 25 ? plan.premium25 : 0;
+      const factor = is34(member.type) ? 1 : area / (reference?.type.supplyArea ?? 34) * (1 + premium / 100);
+      return { member, factor };
+    });
+
+    // Find the highest common reference price the deficit can fund, including
+    // any minimum second-tier payments required by the optional gap.
+    function priceAt(final34: number) {
+      let firstTotal = 0;
+      for (const { member, factor } of firstTargets) {
+        member.extra = Math.max(0, Math.round(final34 * factor) - member.price.totalPrice);
+        firstTotal += member.extra * member.count;
+      }
+      for (const second of seconds) second.gapNeeded = 0;
+      if (enforceGap) {
+        for (const { first, seconds: matches } of pairs) {
+          for (const second of matches) {
+            second.gapNeeded = Math.max(second.gapNeeded,
+              first.price.totalPrice + first.extra + gap - second.price.totalPrice);
+          }
+        }
+      }
+      return { firstTotal, required: firstTotal + seconds.reduce((sum, m) => sum + m.gapNeeded * m.count, 0) };
+    }
+    let low = 0;
+    let high = Math.floor(target34);
+    if (priceAt(high).required > budget) {
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        if (priceAt(mid).required <= budget) low = mid;
+        else high = mid - 1;
+      }
+    }
+    remaining = Math.max(0, budget - priceAt(high).firstTotal);
+  } else if (scope === "fixedSecond") {
     // Reserve only the saved second-tier budget. Never charge more than the deficit.
     const reserved = Math.min(budget, Math.max(0, inputs.fixedSecondTotal ?? 0));
     remaining = reserved;
@@ -257,12 +303,13 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   } else if (scope === "all" || scope === "second") distribute(eligible, inputs.deficitBasis, false);
   else distribute(firstMembers, inputs.deficitBasis, true);
   const afterFirst = remaining;
-  if (scope === "firstThenSecond" || scope === "firstThenAll") {
+  if (weightedFinal) distribute(seconds, "area", false);
+  else if (scope === "firstThenSecond" || scope === "firstThenAll") {
     distribute(scope === "firstThenSecond" ? seconds : members, inputs.residualDeficitBasis, false);
   }
   const residualAllocated = afterFirst - remaining;
   // Manual changes are applied after automatic allocation.
-  const manual = enabled && scope !== "second" ? inputs.manualFirst : undefined;
+  const manual = enabled && !weightedFinal && scope !== "second" ? inputs.manualFirst : undefined;
   // Scale the freshly calculated, premium-adjusted amounts, never a previous edit.
   let reference34 = 0;
   let reduction34 = 0;
@@ -290,7 +337,7 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
       }
       const requested = manual[m.price.allocationId];
       if (!Number.isSafeInteger(requested) || requested < 0) continue;
-      const ceiling = is34(m.type) ? Math.max(0, 1_300_000_000 - m.price.totalPrice) : Infinity;
+      const ceiling = is34(m.type) ? Math.max(0, MAX_FINAL_34 - m.price.totalPrice) : Infinity;
       const target = Math.min(requested, ceiling, Math.max(m.extra, m.cap));
       if (target > m.extra) increases.push({ m, delta: target - m.extra });
       else {

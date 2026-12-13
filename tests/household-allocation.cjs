@@ -642,3 +642,44 @@ console.log('PASS: household migration, prices, 20.16-billion-won deficit alloca
     }
     console.log('PASS: 34-pyeong manual 25000, individual and linked reductions, weights, cap, reset, zero and persistence');
 }
+
+{
+    const plan = {...currentContributionPlan(weightedCost),scope:'weightedFinal',weightedExtra34:250000000,
+        enforceWeightedGap:false,manualFirst:{'alloc-84a-1st':0},linkFirstTo34:true};
+    const inputs = applyContributionPlan(weightedCost,plan,false);
+    assert.deepEqual(currentContributionPlan(normalizePersistedData({version:16,inputs:JSON.parse(JSON.stringify(inputs))})),plan);
+    const run = (deficit, overrides={}) => {
+        const data = {...inputs,...overrides};
+        const base = calculateAnalysisResult({...data,allocateDeficitToMembers:false}).totalRevenue;
+        const result = calculateAnalysisResult({...data,advancedCategories:[{id:'cost',title:'cost',items:[{id:'ex',amount:base+deficit}]}]});
+        const a=result.deficitAllocation;
+        const sum=rows=>rows.reduce((n,r)=>n+r.extra*r.count,0);
+        assert.equal(Math.round(sum(a.comparisons)+sum(a.secondComparisons)+a.remainingDeficit),deficit);
+        assert.equal(Math.round(result.totalRevenue+a.remainingDeficit),result.totalProjectCost);
+        assert.equal(Math.round(result.unitPricing.reduce((n,p)=>n+p.revenueContribution,0)),Math.round(result.totalRevenue));
+        const anchor=a.comparisons.find(r=>r.is84).final;
+        for (const r of a.comparisons) {
+            const factor = r.area===18 ? 1.13 : r.area===25 ? 1.07 : 1;
+            assert.equal(r.final, Math.round(anchor / 34 * r.area * factor));
+            assert.ok(r.extra>=0 && r.requestedExtra===undefined);
+        }
+        assert.ok(anchor<=1300000000);
+        return {a,anchor,first:sum(a.comparisons),second:sum(a.secondComparisons)};
+    };
+    const current=run(33502249247);
+    assert.equal(current.anchor,1270000000);
+    assert.equal(current.a.comparisons.find(r=>r.area===18).final,759758824);
+    assert.equal(current.a.comparisons.find(r=>r.area===25).final,999191176);
+    assert.ok(current.a.comparisons.some(r=>r.difference<400000000));
+    assert.ok(current.a.secondComparisons.every(r=>Math.abs(r.extra/r.area-current.second/2625)<0.001));
+    assert.equal(current.a.remainingDeficit,0);
+    assert.equal(run(50000000000,{weightedExtra34:360000000}).anchor,1300000000);
+    assert.equal(run(0).anchor,1020000000);
+    assert.equal(run(50000000000,{weightedExtra34:0}).anchor,1020000000);
+    assert.ok(run(10000000000).anchor<1270000000);
+    const constrained=run(33502249247,{enforceWeightedGap:true});
+    assert.ok(constrained.anchor<current.anchor && constrained.a.comparisons.every(r=>Math.round(r.difference)>=400000000));
+    assert.equal(run(33502249247,{allocateDeficitToMembers:false}).a.remainingDeficit,33502249247);
+    assert.ok(run(50000000000,{unitAllocations:inputs.unitAllocations.filter(x=>x.tier!=='2nd')}).a.remainingDeficit>0);
+    console.log('PASS: weighted final prices, cap, optional gap, second-tier allocation, persistence',current.first,current.second);
+}

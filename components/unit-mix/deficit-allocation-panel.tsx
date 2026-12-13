@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { calculateAnalysisResult } from "@/lib/analysis";
-import { applyContributionPlan, changedRates, currentContributionPlan, scopeLabels } from "@/lib/contribution-plan";
+import { applyContributionPlan, changedRates, currentContributionPlan, DEFAULT_EXTRA_34, scopeLabels } from "@/lib/contribution-plan";
 import { formatKoreanCurrency, formatKrwEok } from "@/utils/currency";
 import type { AnalysisInputs, AnalysisResult, ContributionPlan, MemberComparison } from "@/types";
 import s from "./contribution.module.css";
@@ -84,18 +84,25 @@ function ExtraInput({ row, change }: { row: MemberComparison; change: ChangeExtr
     </div>;
 }
 
-function PriceTable({ rows, gap, change }: { rows: MemberComparison[]; gap: number; change?: ChangeExtra }) {
+function discount(row: MemberComparison, second: boolean) {
+    if (row.difference === null) return "—";
+    const secondFinal = second ? row.final : row.final + row.difference;
+    return secondFinal > 0 ? (row.difference / secondFinal * 100).toFixed(2) + "%" : "—";
+}
+
+function PriceTable({ rows, gap, change, second = false, weighted = false }: { second?: boolean; weighted?: boolean; rows: MemberComparison[]; gap: number; change?: ChangeExtra }) {
     return <>
         <div className={s.scroll}>
-            <table><thead><tr>{["평형", "세대수", "평당가", "기준 분담금", "추가분담금", "최종 분담금", "2차 − 1차"].map(label =>
+            <table><thead><tr>{["평형", "세대수", weighted ? "최종 평당가" : "기준 평당가", "기준 분담금", "추가분담금", "최종 분담금", "2차 − 1차", "1차 할인율"].map(label =>
                 <th key={label}>{label}</th>)}</tr></thead>
                 <tbody>{rows.map((row, i) => <tr key={i}>
                     <th>{row.name.endsWith("평") ? row.name : row.name + " · " + row.area + "평"}</th><td>{row.count}</td>
-                    {[row.base / row.area, row.base, row.extra, row.final].map((value, j) =>
+                    {[(weighted ? row.final : row.base) / row.area, row.base, row.extra, row.final].map((value, j) =>
                         <td key={j} title={formatKoreanCurrency(Math.round(value)) + "원"}>
-                            {j === 2 && row.linkedTo34 ? <span title="34평 감액률 연동">{man(value)} <small>연동</small></span> : j === 2 && change ? <ExtraInput key={row.allocationIds.join(",")} row={row} change={change} /> : <>{man(value)}{j === 2 && row.requestedExtra !== undefined && " (수동)"}</>}
+                            {j === 2 && row.linkedTo34 ? <span title="34평 감액률 연동">{man(value)} <small>연동</small></span> : j === 2 && change && (!weighted || row.is84) ? <ExtraInput key={row.allocationIds.join(",")} row={row} change={change} /> : <>{man(value)}{j === 2 && row.requestedExtra !== undefined && " (수동)"}</>}
                         </td>)}
                     <td className={row.difference !== null && Math.round(row.difference) < gap ? s.error : ""}>{row.difference === null ? "—" : man(row.difference)}</td>
+                    <td title="(2차 최종 분담금 − 1차 최종 분담금) ÷ 2차 최종 분담금">{discount(row, second)}</td>
                 </tr>)}</tbody>
             </table>
         </div>
@@ -112,6 +119,8 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
     const saved = slot === "current" ? current : inputs.contributionAlternatives?.[slot];
     const draft = canEdit ? drafts[slot] : undefined;
     const plan = draft ?? saved ?? current;
+    const weighted = plan.scope === "weightedFinal";
+    const extra34 = plan.weightedExtra34 ?? DEFAULT_EXTRA_34;
     const fixedSecond = plan.scope === "fixedSecond";
     const staged = plan.scope === "firstThenSecond" || plan.scope === "firstThenAll";
     const basisOptions = <><option value="area">공급면적 비례</option><option value="equal">세대별 균등</option><option value="price">기준 분담금 비례</option></>;
@@ -120,18 +129,20 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
     const changes = changedRates(inputs, plan);
     const reprice = changes.first || changes.second;
     const changedTier = changes.first && changes.second ? "1·2차" : changes.second ? "2차" : "1차";
-    const valid = (!fixedSecond || (Number.isSafeInteger(plan.fixedSecondTotal) && (plan.fixedSecondTotal ?? -1) >= 0)) && plan.rate > 0 && plan.secondRate > 0 &&
+    const valid = (!weighted || (Number.isSafeInteger(extra34) && extra34 >= 0)) && (!fixedSecond || (Number.isSafeInteger(plan.fixedSecondTotal) && (plan.fixedSecondTotal ?? -1) >= 0)) && plan.rate > 0 && plan.secondRate > 0 &&
         [plan.rate, plan.secondRate, plan.gap, plan.premium18, plan.premium25].every(n => Number.isFinite(n) && n >= 0) &&
         Number.isSafeInteger(Math.round(plan.gap)) &&
         Math.max(plan.rate, plan.secondRate) * (1 + Math.max(plan.premium18, plan.premium25) / 100) < Number.MAX_SAFE_INTEGER / 10000;
     const display = preview && valid ? calculateAnalysisResult(applyContributionPlan(inputs, plan, reprice)) : result;
     const a = display.deficitAllocation;
     if (!a) return null;
-    const gap = valid ? plan.gap : current.gap;
+    const active = valid ? plan : current;
+    const gap = active.scope === "weightedFinal" && !active.enforceWeightedGap ? -Infinity : active.gap;
     const cost = display.totalProjectCost;
     const percent = (v: number) => cost > 0 ? Math.max(0, Math.min(100, v / cost * 100)) : 0;
     const rows = groupComparisons(a.comparisons);
     const type84 = a.comparisons.find(row => row.is84);
+    const aboveCeiling = weighted && a.comparisons.some(row => row.is84 && row.base > 1_300_000_000);
     const secondRows = groupComparisons(a.secondComparisons);
     const chartRows = a.scope === "second" ? secondRows : rows;
     const max = Math.max(1, ...chartRows.map(row => row.final));
@@ -147,6 +158,10 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
     // Previously saved manual plans stay independent until the user enables linking.
     const linkedMode = plan.linkFirstTo34 ?? !rows.some(row => row.is84 && row.requestedExtra !== undefined);
     const changeExtra: ChangeExtra = (ids, amount) => {
+        if (weighted) {
+            update({ weightedExtra34: amount ?? DEFAULT_EXTRA_34 });
+            return;
+        }
         const manualFirst = { ...plan.manualFirst };
         for (const id of ids) {
             if (amount === undefined) delete manualFirst[id];
@@ -155,7 +170,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
         update({ linkFirstTo34: linkedMode, manualFirst: Object.keys(manualFirst).length ? manualFirst : undefined });
     };
     function save(apply: boolean) {
-        if (!canEdit || !valid || (apply && !unlocked)) return;
+        if (!canEdit || !valid || aboveCeiling || (apply && !unlocked)) return;
         if (!apply && slot !== "current") {
             onSave(plan, slot);
             setDrafts(prev => ({ ...prev, [slot]: undefined }));
@@ -225,17 +240,28 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                     <p>{plan.sharePremiums ? "1·2차 각각의 기준 평당가에 가중치를 적용합니다." : "2차는 모든 평형에 기준 평당가를 동일하게 적용합니다."}</p>
                     <hr />
                     <DeficitAllocationSwitch enabled={plan.enabled} isEditMode={canEdit} onEnabledChange={enabled => update({ enabled })} />
-                    <NumberField label="최소 차액" value={plan.gap / 1e8} unit="억원" step={0.1}
-                        change={v => update({ gap: Math.round(v * 1e8) })} />
                     <label className={s.scope}>추가분담금 배분대상<select value={plan.scope} onChange={e => {
                         const scope = e.target.value as ContributionPlan["scope"];
-                        if (scope === "fixedSecond") {
+                        if (scope === "weightedFinal") {
+                            update({ scope, enabled: true, weightedExtra34: plan.weightedExtra34 ?? type84?.requestedExtra ?? DEFAULT_EXTRA_34 });
+                        } else if (scope === "fixedSecond") {
                             update({ scope, fixedSecondTotal: Math.round(secondExtra - a.secondAdjustment),
                                 residualBasis: staged ? plan.residualBasis ?? "area" : plan.basis });
                         } else update({ scope });
                     }}>
                         {Object.entries(scopeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                     </select></label>
+                    {weighted && <>
+                        <NumberField label="34평 추가분담금" value={extra34 / 10000} unit="만원" step={100}
+                            change={v => update({ weightedExtra34: Math.round(v * 10000) })} />
+                        <p>34평 최종 분담금은 최대 13억원입니다. 최종 평당가에 18평은 {plan.premium18}%, 25평은 {plan.premium25}%를 가산하고 남은 부족금은 2차에 공급면적 비례로 배분합니다.</p>
+                        <label>최소 차액 적용
+                            <Switch aria-label="최소 차액 적용" checked={!!plan.enforceWeightedGap} disabled={!canEdit}
+                                onCheckedChange={enforceWeightedGap => update({ enforceWeightedGap })} />
+                        </label>
+                    </>}
+                    {(!weighted || plan.enforceWeightedGap) && <NumberField label="최소 차액" value={plan.gap / 1e8} unit="억원" step={0.1}
+                        change={v => update({ gap: Math.round(v * 1e8) })} />}
                     {fixedSecond && <>
                         <NumberField label="2차 고정 총액" unit="억원" step={0.01}
                             value={(plan.fixedSecondTotal ?? 0) / 1e8}
@@ -247,9 +273,9 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                             {basisOptions}
                         </select></label>
                     </>}
-                    <label>{staged || fixedSecond ? "1차 배분 방식" : "배분 방식"}<select value={plan.basis} onChange={e => update({ basis: e.target.value as ContributionPlan["basis"] })}>
+                    {!weighted && <label>{staged || fixedSecond ? "1차 배분 방식" : "배분 방식"}<select value={plan.basis} onChange={e => update({ basis: e.target.value as ContributionPlan["basis"] })}>
                         {basisOptions}
-                    </select></label>
+                    </select></label>}
                     {hasManual && !fixedSecond && !staged && <label>2차 조정분 배분<select value={plan.residualBasis ?? plan.basis} onChange={e => update({ residualBasis: e.target.value as ContributionPlan["basis"] })}>
                         {basisOptions}
                     </select></label>}
@@ -268,15 +294,15 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                 {slot !== "current" && !saved && <p>저장 전인 대안입니다. 현재안의 설정을 기준으로 시작합니다.</p>}
                 {isEditMode && preview && <div className={s.actions}>
                     <button onClick={() => { setDrafts(prev => ({ ...prev, [slot]: undefined })); setMessage(""); }}>변경 취소</button>
-                    {slot !== "current" && <button disabled={!valid} onClick={() => save(false)}>대안 저장</button>}
-                    <button disabled={!valid || !unlocked} onClick={() => save(true)}>현재 수입에 적용</button>
+                    {slot !== "current" && <button disabled={!valid || aboveCeiling} onClick={() => save(false)}>대안 저장</button>}
+                    <button disabled={!valid || aboveCeiling || !unlocked} onClick={() => save(true)}>현재 수입에 적용</button>
                 </div>}
                 {message && <p role="status">{message}</p>}
             </details>
             <div className={s.results}>
                 <article>
                     <div className={s.row}><h3>1차조합원</h3><small>세대당 · 단위 만원</small></div>
-                    {type84 && a.enabled && a.scope !== "second" && (canAdjust || linkedMode) && (
+                    {!weighted && type84 && a.enabled && a.scope !== "second" && (canAdjust || linkedMode) && (
                         <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
                             <label className="flex items-center gap-2 font-semibold">
                                 <input type="checkbox" className="size-4 accent-emerald-700" disabled={!canAdjust}
@@ -289,8 +315,11 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                             </div>}
                         </div>
                     )}
-                    <PriceTable rows={rows} gap={gap} change={canAdjust ? changeExtra : undefined} />
-                    {canAdjust && <p>추가분담금 칸에 세대당 금액을 만원 단위로 입력하세요. 줄인 금액은 2차에 자동 배분합니다. 34평 최종 상한은 13억원입니다.</p>}
+                    <PriceTable weighted={weighted} rows={rows} gap={gap} change={canAdjust ? changeExtra : undefined} />
+                    {weighted && a.enabled && <p>1차 할인율은 2차 최종 분담금 대비 차액 비율입니다. {canAdjust && "34평 추가분담금을 수정하면 18평과 25평도 함께 조정됩니다."}</p>}
+                    {weighted && valid && a.enabled && type84 && Math.abs(type84.extra - extra34) > 0.5 &&
+                        <p className={s.warning}>34평 입력액은 {man(extra34)}만원입니다. 상한·필요 금액{plan.enforceWeightedGap && "·최소 차액"}을 고려해 {man(type84.extra)}만원을 반영했습니다.</p>}
+                    {!weighted && canAdjust && <p>추가분담금 칸에 세대당 금액을 만원 단위로 입력하세요. 줄인 금액은 2차에 자동 배분합니다. 34평 최종 상한은 13억원입니다.</p>}
                     {hasManual && <>
                         <p>수동 조정에 따른 2차 변동액 {a.secondAdjustment >= 0 ? "+" : "−"}{formatKrwEok(Math.abs(a.secondAdjustment), 4)}
                             {canEdit && <button type="button" className="ml-3 font-semibold text-blue-700" onClick={() => update({ manualFirst: undefined })}>전체 자동 복원</button>}
@@ -298,8 +327,8 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                         {rows.map((row, i) => row.requestedExtra !== undefined && Math.abs(row.requestedExtra - row.extra) > 0.5 &&
                             <p className={s.error} key={i}>{row.name}은 상한·최소 차액 또는 필요 금액에 따라 {man(row.extra)}만원만 반영됩니다.</p>)}
                     </>}
-                    {a.scope === "fixedSecond" && a.comparisons.some(r => r.is84 && r.base > 1_300_000_000) &&
-                        <p className={s.error}>34평 기준 분담금이 이미 13억원을 초과해 추가분담금만으로 상한을 맞출 수 없습니다.</p>}
+                    {(weighted || a.scope === "fixedSecond") && a.comparisons.some(r => r.is84 && r.base > 1_300_000_000) &&
+                        <p className={s.error}>34평 기준 분담금이 이미 13억원을 초과해 추가분담금만으로 상한을 맞출 수 없습니다. 기준 단가를 확인하세요.</p>}
                     {!!violations.length && <p className={s.error}>{violations.map(row => row.name).join(", ")}의 차액이 {formatKrwEok(gap, 4)} 미만입니다. 기본 단가를 확인하세요.</p>}
                     {staged && !hasManual && valid && a.enabled && <p>1차 우선 배분 {formatKrwEok(a.allocatedTotal - a.residualAllocated, 2)} · 잔여액 배분({a.scope === "firstThenSecond" ? "2차" : "전체"}) {formatKrwEok(a.residualAllocated, 2)}</p>}
                     {(a.scope !== "first" || hasManual) && a.enabled && <p>1차 추가분담금 {formatKrwEok(Math.max(0, a.allocatedTotal - secondExtra), 2)} · 2차 추가분담금 {formatKrwEok(Math.max(0, secondExtra), 2)}</p>}
@@ -312,7 +341,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                 </article>
                 <article>
                     <div className={s.row}><h3>2차조합원</h3><small>세대당 · 단위 만원</small></div>
-                    <PriceTable rows={secondRows} gap={gap} />
+                    <PriceTable weighted={weighted} second rows={secondRows} gap={gap} />
                 </article>
                 <article>
                     <div className={s.row}><h3>{a.scope === "second" ? "2차" : "1차"} 최종 분담금 구성</h3><div className={s.legend}><span>기준 분담금</span><span>추가분담금</span></div></div>

@@ -1,7 +1,11 @@
 import { MEMBER_PREMIUM, FIRST_MEMBER_PRICE_PER_PYUNG, SECOND_MEMBER_PRICE_PER_PYUNG, weightedMemberRate } from "@/constants/defaultValues";
 import type { AnalysisInputs, ContributionPlan } from "@/types";
 
+export const DEFAULT_EXTRA_34 = 250_000_000;
+export const MAX_FINAL_34 = 1_300_000_000;
+
 export const scopeLabels: Record<ContributionPlan["scope"], string> = {
+  weightedFinal: "최종 분담금 가중치 연동 (추천)",
   first: "1차 조합원만",
   second: "2차 조합원만",
   all: "전체 조합원",
@@ -19,6 +23,8 @@ export function currentContributionPlan(inputs: AnalysisInputs): ContributionPla
     premium25: MEMBER_PREMIUM[25],
     ...inputs.contributionRates,
     gap: inputs.minimumMemberGap ?? 400_000_000,
+    weightedExtra34: inputs.weightedExtra34,
+    enforceWeightedGap: inputs.enforceWeightedGap,
     linkFirstTo34: inputs.linkFirstTo34,
     manualFirst: inputs.manualFirst,
     fixedSecondTotal: inputs.fixedSecondTotal,
@@ -53,6 +59,8 @@ export function applyContributionPlan(inputs: AnalysisInputs, plan: Contribution
   return {
     ...inputs,
     contributionRates: { rate, secondRate, sharePremiums, premium18, premium25 },
+    weightedExtra34: plan.weightedExtra34,
+    enforceWeightedGap: plan.enforceWeightedGap,
     linkFirstTo34: plan.linkFirstTo34,
     manualFirst: plan.manualFirst,
     fixedSecondTotal: plan.fixedSecondTotal,
