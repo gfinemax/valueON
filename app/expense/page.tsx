@@ -41,6 +41,7 @@ function ExpensePageContent() {
         updateSubItemMemo,
         updateCategoryItemName,
         updateCategoryTitle,
+        moveCategoryItem,
         reorderCategoryItem,
         reorderCostCategory,
         result,
@@ -115,6 +116,7 @@ function ExpensePageContent() {
                             updateSubItemMemo={updateSubItemMemo}
                             updateCategoryItemName={updateCategoryItemName}
                             updateCategoryTitle={updateCategoryTitle}
+                            moveCategoryItem={moveCategoryItem}
                             reorderCategoryItem={reorderCategoryItem}
                             reorderCostCategory={reorderCostCategory}
                             expandCategoryId={expandCategoryId}

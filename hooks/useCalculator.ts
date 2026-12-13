@@ -1,3 +1,4 @@
+import { moveExpense, type ExpenseMove } from "@/lib/expense-move";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { AnnualOperatingCost, AnalysisInputs, CostCategory, CostItem, FundingCategory, FundingPlanItem, HouseholdScenarioAction, MemberTier, UnitAllocation, UnitType } from "@/types";
 import { applyHouseholdPresetToInputs, snapshotHouseholds, updateHouseholdScenario } from "@/lib/household-allocation";
@@ -539,6 +540,7 @@ export function useCalculator() {
 
     const removeCategoryItem = (categoryId: string, itemId: string) => {
         setInputs((prev) => {
+            if (prev.advancedCategories.find(c => c.id === categoryId)?.items.some(i => i.parentId === itemId)) return prev;
             if (isItemLocked(prev.advancedCategories, categoryId, itemId)) return prev;
 
             const newCategories = prev.advancedCategories.map((cat) => {
@@ -1132,6 +1134,8 @@ export function useCalculator() {
     };
 
     // Reorder items
+    const moveCategoryItem = (move: ExpenseMove) => setInputs(prev => moveExpense(prev, move));
+
     const reorderCategoryItem = (categoryId: string, activeId: string, overId: string) => {
         setInputs((prev) => {
             const newCategories = prev.advancedCategories.map((cat) => {
@@ -1141,6 +1145,7 @@ export function useCalculator() {
                 const newIndex = cat.items.findIndex((item) => item.id === overId);
 
                 if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return cat;
+                if (cat.items[oldIndex].parentId !== cat.items[newIndex].parentId) return cat;
 
                 const newItems = [...cat.items];
                 const [movedItem] = newItems.splice(oldIndex, 1);
@@ -1206,6 +1211,7 @@ export function useCalculator() {
         updateSubItemMemo,
         updateCategoryItemName,
         updateCategoryTitle,
+        moveCategoryItem,
         reorderCategoryItem,
         updateIncomeCategoryTitle,
         updateIncomeCategoryNote,

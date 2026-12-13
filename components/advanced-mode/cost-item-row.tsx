@@ -5,7 +5,7 @@ import { formatKrwMan, parseKoreanMoney } from "@/utils/currency";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Trash2, Pencil, Check, GripVertical, Calculator, StickyNote, ChevronDown, Lock, Unlock } from "lucide-react";
+import { FolderInput, Trash2, Pencil, Check, GripVertical, Calculator, StickyNote, ChevronDown, Lock, Unlock } from "lucide-react";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -191,6 +191,7 @@ export interface CostItemRowProps {
     onRemoveSubItem?: (subId: string) => void;
     onUpdateSubItemMemo?: (subId: string, memo: string) => void;
     onUpdateName?: (id: string, newName: string) => void;
+    onMove?: () => void;
     onToggleLock?: (id: string, locked: boolean) => void;
     dragAttributes?: React.ButtonHTMLAttributes<HTMLButtonElement>;
     dragListeners?: React.ButtonHTMLAttributes<HTMLButtonElement>;
@@ -268,7 +269,7 @@ export function CostItemRow({
     id, name, amount, operatingCost, calculationBasis, projectTarget,
     mixConditions, unitAllocations, unitTypes,
     onUpdate, onUpdateBasis, onUpdateCondition, onUpdateRate, onUpdateArea, onUpdateMemo, onRemove, applicationRate = 100, manualArea = 0, memo,
-    includeVat = false, onUpdateVat, subItems = [], onAddSubItem, onUpdateSubItem, onRemoveSubItem, onUpdateSubItemMemo, onUpdateName, onToggleLock,
+    includeVat = false, onUpdateVat, subItems = [], onAddSubItem, onUpdateSubItem, onRemoveSubItem, onUpdateSubItemMemo, onUpdateName, onToggleLock, onMove,
     dragAttributes, dragListeners, isHighlighted, isLocked = false, isLockForced = false,
     compact = false,
     allowCategoryAdding = true,
@@ -577,6 +578,12 @@ export function CostItemRow({
                     ) : (
                         // Normal Mode: Edit and Delete buttons
                         <>
+                            {onMove && !isLocked && (
+                                <button type="button" aria-label={name + " 이동"} onClick={onMove}
+                                    className="flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50">
+                                    <FolderInput size={14} /> 이동
+                                </button>
+                            )}
                             <button
                                 onClick={() => setIsEditMode(true)}
                                 className="text-slate-300 hover:text-blue-500 hover:bg-blue-50 p-1.5 rounded-full transition-all"

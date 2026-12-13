@@ -34,6 +34,7 @@ import {
     verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { formatKrwEok, formatKrwThousands, parseKoreanMoney } from "@/utils/currency";
+import { expenseRows, type ExpenseMove } from "@/lib/expense-move";
 import { calculateCostItemAmount } from "@/lib/analysis";
 
 import { getCategoryColor } from "@/constants/category-colors";
@@ -43,6 +44,8 @@ import { getCategoryColor } from "@/constants/category-colors";
 
 
 interface CostCategoryDetailsProps {
+    destinations?: CostCategory[];
+    onMove?: (move: ExpenseMove) => void;
     category: CostCategory;
     projectTarget: ProjectTarget;
     unitAllocations?: UnitAllocation[];
@@ -103,6 +106,7 @@ export function CostCategoryDetails({
     onUpdateSubItemMemo,
     onUpdateItemName,
     reorderCategoryItem,
+    destinations = [], onMove, allowItemMoving = true,
     highlightItemId,
     allowCategoryAdding = true,
     allowItemDeleting = true,
@@ -132,6 +136,18 @@ export function CostCategoryDetails({
         }
     }
 
+    const [move, setMove] = useState<ExpenseMove | null>(null);
+    const rows = expenseRows(category.items);
+    const moving = rows.find(r => r.item.id === move?.itemId);
+    const target = destinations.find(c => c.id === move?.to);
+    const parents = expenseRows(target?.items ?? []).filter(r =>
+        !r.lockedAbove && !r.item.isLocked && !moving?.group.some(i => i.id === r.item.id));
+    const canMove = move && moving && target && allowItemMoving && !forceItemsLocked &&
+        !moving.lockedAbove && !moving.group.some(i => i.isLocked) &&
+        (move.from !== move.to || move.parentId !== moving.item.parentId) &&
+        (!move.parentId || parents.some(p => p.item.id === move.parentId));
+    const subtotal = (items: CostItem[]) => items.reduce((sum, item) =>
+        sum + calculateCostItemAmount(item, { projectTarget, unitAllocations }), 0);
     const [isAddItemOpen, setIsAddItemOpen] = useState(false);
     const [newItemName, setNewItemName] = useState("");
     const [newItemAmount, setNewItemAmount] = useState("");
@@ -151,6 +167,43 @@ export function CostCategoryDetails({
 
     return (
         <CardContent className={`p-3 ${colors.bg}`}>
+            {move && moving && onMove && (
+                <Dialog open onOpenChange={open => { if (!open) setMove(null); }}>
+                    <DialogContent className="sm:max-w-md">
+                        <DialogHeader>
+                            <DialogTitle>지출 항목 이동</DialogTitle>
+                            <DialogDescription>{category.title} · {moving.item.name} {moving.group.length > 1 && "(하위 항목 포함)"}</DialogDescription>
+                        </DialogHeader>
+                        <label className="grid gap-2 text-sm font-semibold">이동할 카테고리
+                            <select className="w-full min-w-0 rounded-lg border bg-white p-2.5" value={move.to}
+                                onChange={e => setMove({ ...move, to: e.target.value, parentId: undefined })}>
+                                {destinations.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
+                            </select>
+                        </label>
+                        <label className="grid gap-2 text-sm font-semibold">상위 항목
+                            <select className="w-full min-w-0 rounded-lg border bg-white p-2.5" value={move.parentId ?? ""}
+                                onChange={e => setMove({ ...move, parentId: e.target.value || undefined })}>
+                                <option value="">독립 항목으로 이동</option>
+                                {parents.map(({item, depth}) => <option key={item.id} value={item.id}>
+                                    {"　".repeat(depth)}{item.name} 아래 세부항목
+                                </option>)}
+                            </select>
+                        </label>
+                        <div className="space-y-1 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">
+                            <b>이동 금액 {subtotal(moving.group).toLocaleString("ko-KR")}원</b>
+                            <p>계산식과 메모를 유지하며 총사업비는 그대로입니다.</p>
+                            {move.parentId && <p>상위 항목의 기존 금액과 별도로 계산해 소계에 더합니다.</p>}
+                        </div>
+                        <DialogFooter>
+                            <Button variant="outline" onClick={() => setMove(null)}>취소</Button>
+                            <Button disabled={!canMove} onClick={() => {
+                                onMove(move);
+                                setMove(null);
+                            }}>이동하기</Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+            )}
             <div className="space-y-1.5 mb-2">
                 <DndContext
                     id={`dnd-context-${category.id}`}
@@ -159,12 +212,17 @@ export function CostCategoryDetails({
                     onDragEnd={handleDragEnd}
                 >
                     <SortableContext
-                        items={category.items}
+                        items={rows.map(r => r.item.id)}
                         strategy={verticalListSortingStrategy}
                     >
-                        {category.items.map((item) => (
+                        {rows.map(({item, group, parent, depth, lockedAbove}) => (
+                            <div key={item.id} data-expense-id={item.id}
+                                className={parent ? "border-l-2 border-blue-200 pl-3" : ""}
+                                style={{ marginLeft: Math.min(depth, 3) * 8 }}>
+                            {parent && <p className="pt-2 text-xs font-semibold text-blue-700">↳ {parent.name} · 세부항목</p>}
                             <SortableCostItemRow
-                                key={item.id}
+                                onMove={onMove && allowItemMoving && !group.some(i => i.isLocked) ? () =>
+                                    setMove({ from: category.id, to: category.id, itemId: item.id, parentId: item.parentId }) : undefined}
                                 id={item.id}
                                 name={item.name}
                                 amount={item.amount}
@@ -187,8 +245,8 @@ export function CostCategoryDetails({
                                 applicationRate={item.applicationRate}
                                 manualArea={item.manualArea}
                                 memo={item.note}
-                                isLocked={forceItemsLocked || item.isLocked}
-                                isLockForced={forceItemsLocked}
+                                isLocked={forceItemsLocked || lockedAbove || item.isLocked}
+                                isLockForced={forceItemsLocked || lockedAbove}
                                 subItems={item.subItems}
                                 onAddSubItem={(name, amount) => onAddSubItem(category.id, item.id, name, amount)}
                                 onUpdateSubItem={(subId, field, val) => onUpdateSubItem(category.id, item.id, subId, field, val)}
@@ -198,8 +256,12 @@ export function CostCategoryDetails({
                                 isHighlighted={item.id === highlightItemId}
                                 compact
                                 allowCategoryAdding={allowCategoryAdding}
-                                allowItemDeleting={allowItemDeleting}
+                                allowItemDeleting={allowItemDeleting && group.length === 1}
                             />
+                            {group.length > 1 && <p className="rounded-lg bg-white px-3 py-2 text-right text-xs font-semibold text-blue-800">
+                                하위 항목 포함 소계 {subtotal(group).toLocaleString("ko-KR")}원
+                            </p>}
+                            </div>
                         ))}
                     </SortableContext>
                 </DndContext>

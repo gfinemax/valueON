@@ -178,6 +178,7 @@ export interface AnnualOperatingCost {
 }
 
 export interface CostItem {
+  parentId?: string;
   operatingCost?: AnnualOperatingCost;
   includeVat?: boolean;
   id: string;

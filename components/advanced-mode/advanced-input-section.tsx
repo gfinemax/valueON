@@ -1,5 +1,6 @@
 "use client";
 
+import type { ExpenseMove } from "@/lib/expense-move";
 import type {
     CSSProperties,
     KeyboardEvent as ReactKeyboardEvent,
@@ -75,6 +76,7 @@ interface AdvancedInputSectionProps {
     updateSubItemMemo: (catId: string, itemId: string, subItemId: string, memo: string) => void;
     updateCategoryItemName: (catId: string, itemId: string, newName: string) => void;
     updateCategoryTitle: (catId: string, newTitle: string) => void;
+    moveCategoryItem: (move: ExpenseMove) => void;
     reorderCategoryItem: (catId: string, activeId: string, overId: string) => void;
     reorderCostCategory: (activeId: string, overId: string) => void;
     expandCategoryId?: string;
@@ -111,6 +113,7 @@ export function AdvancedInputSection({
     updateSubItemMemo,
     updateCategoryItemName,
     updateCategoryTitle,
+    moveCategoryItem,
     reorderCategoryItem,
     reorderCostCategory,
     expandCategoryId,
@@ -127,6 +130,7 @@ export function AdvancedInputSection({
         getServerMountedSnapshot
     );
     const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(expandCategoryId ?? null);
+    const [movedItemId, setMovedItemId] = useState<string>();
     const [detailPanelWidth, setDetailPanelWidth] = useState(520);
     const restoredCategoryRef = useRef(false);
     const layoutRef = useRef<HTMLDivElement>(null);
@@ -204,13 +208,23 @@ export function AdvancedInputSection({
     const selectedCategoryColors = selectedCategory ? getCategoryColor(selectedCategory.title) : undefined;
 
     useEffect(() => {
-        if (!expandCategoryId || !categories.some((category) => category.id === expandCategoryId)) {
+        if (!movedItemId) return;
+        const timer = window.setTimeout(() => {
+            document.querySelector('[data-expense-id="' + CSS.escape(movedItemId) + '"]')?.scrollIntoView({ block: "center" });
+            setMovedItemId(undefined);
+        }, 100);
+        return () => window.clearTimeout(timer);
+    }, [movedItemId]);
+
+    const requestedCategory = categories.find(c => c.id === expandCategoryId)?.id;
+    useEffect(() => {
+        if (!requestedCategory) {
             return;
         }
 
-        const timeoutId = window.setTimeout(() => setSelectedCategoryId(expandCategoryId), 0);
+        const timeoutId = window.setTimeout(() => setSelectedCategoryId(requestedCategory), 0);
         return () => window.clearTimeout(timeoutId);
-    }, [categories, expandCategoryId]);
+    }, [requestedCategory]);
 
     useEffect(() => {
         if (restoredCategoryRef.current || expandCategoryId) {
@@ -360,6 +374,12 @@ export function AdvancedInputSection({
             <div className="rounded-b-xl bg-slate-50/60 p-4">
                 <CostCategoryDetails
                     category={selectedCategory}
+                    destinations={categories}
+                    onMove={move => {
+                        moveCategoryItem(move);
+                        setSelectedCategoryId(move.to);
+                        setMovedItemId(move.itemId);
+                    }}
                     projectTarget={projectTarget}
                     unitAllocations={unitAllocations}
                     unitTypes={unitTypes}

@@ -532,3 +532,33 @@ console.log('PASS: household migration, prices, 20.16-billion-won deficit alloca
     assert.equal(result.deficitAllocation.deficit-before.deficitAllocation.deficit,60000);
     console.log('PASS: VAT, rates, mixed subitems, persistence and deficit');
 }
+
+{
+    const { moveExpense, expenseRows } = load('lib/expense-move.ts');
+    const restore = data => normalizePersistedData({version:16,inputs:JSON.parse(JSON.stringify(data))});
+    const initial = restore(defaultValues);
+    const find = (data, id) => data.advancedCategories.flatMap(c=>c.items).filter(i=>i.id===id);
+    const [source] = find(initial,'g2');
+    Object.assign(source,{note:'연간 운영비', operatingCost:{years:6,annualWon:23000000}, calculationBasis:'fixed',amount:138000000,includeVat:true});
+    const total = data => calculateAnalysisResult(data).totalProjectCost;
+    const before = total(initial);
+    const nested = restore(moveExpense(initial,{from:'general',itemId:'g2',to:'construction',parentId:'c4'}));
+    assert.deepEqual(find(nested,'g2'),[{...source,parentId:'c4'}]);
+    assert.equal(total(nested),before);
+    const rows = expenseRows(nested.advancedCategories.find(c=>c.id==='construction').items);
+    assert.deepEqual(rows.find(r=>r.item.id==='c4').group.map(i=>i.id),['c4','g2']);
+    assert.equal(moveExpense(nested,{from:'construction',itemId:'c4',to:'construction',parentId:'g2'}),nested);
+    const groupMove = {from:'construction',itemId:'c4',to:'general'};
+    const locked = structuredClone(nested);
+    find(locked,'g2')[0].isLocked=true;
+    assert.equal(moveExpense(locked,groupMove),locked);
+    const grouped = restore(moveExpense(nested,groupMove));
+    assert.equal(find(grouped,'g2').length,1);
+    assert.equal(find(grouped,'c4').length,1);
+    const independent = restore(moveExpense(grouped,{from:'general',itemId:'g2',to:'general'}));
+    assert.deepEqual(find(independent,'g2'),[source]);
+    const returned = restore(moveExpense(independent,{from:'general',itemId:'c4',to:'construction'}));
+    assert.equal(total(returned),before);
+    assert.equal(find(returned,'c4').length,1);
+    console.log('PASS: category move, nesting, cycle and lock protection, restoration, unchanged total');
+}
