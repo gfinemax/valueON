@@ -251,18 +251,21 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
       weightLeft -= weight * member.count;
     }
   }
+  const plan = currentContributionPlan(inputs);
+  function weightedArea(member: typeof members[number]) {
+    const area = member.type.supplyArea;
+    const nominal = householdPreset.find(row => "unit-" + row.key === member.type.id)?.area ?? area;
+    const premium = nominal === 18 ? plan.premium18 : nominal === 25 ? plan.premium25 : 0;
+    return area * (1 + premium / 100);
+  }
   if (weightedFinal) {
-    const plan = currentContributionPlan(inputs);
     const reference = firstMembers.find(m => is34(m.type));
     const base34 = reference?.price.totalPrice ?? plan.rate * 34;
     const target34 = Math.min(MAX_FINAL_34, base34 + Math.max(0, plan.weightedExtra34 ?? DEFAULT_EXTRA_34));
-    const firstTargets = firstMembers.map(member => {
-      const area = member.type.supplyArea;
-      const nominal = householdPreset.find(row => "unit-" + row.key === member.type.id)?.area ?? area;
-      const premium = nominal === 18 ? plan.premium18 : nominal === 25 ? plan.premium25 : 0;
-      const factor = is34(member.type) ? 1 : area / (reference?.type.supplyArea ?? 34) * (1 + premium / 100);
-      return { member, factor };
-    });
+    const firstTargets = firstMembers.map(member => ({
+      member,
+      factor: is34(member.type) ? 1 : weightedArea(member) / (reference?.type.supplyArea ?? 34),
+    }));
 
     // Find the highest common reference price the deficit can fund, including
     // any minimum second-tier payments required by the optional gap.
@@ -303,7 +306,30 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   } else if (scope === "all" || scope === "second") distribute(eligible, inputs.deficitBasis, false);
   else distribute(firstMembers, inputs.deficitBasis, true);
   const afterFirst = remaining;
-  if (weightedFinal) distribute(seconds, "area", false);
+  if (weightedFinal && plan.sharePremiums && remaining > 0 && seconds.length) {
+    // Distribute the full second-tier balance by premium-adjusted area.
+    // Only bind a minimum gap if the proportional share cannot meet it.
+    const targets = seconds.map(member => ({ member, weight: weightedArea(member) }));
+    let units = targets.reduce((sum, r) => sum + r.weight * r.member.count, 0);
+    const minimum = seconds.reduce((sum, m) => sum + m.gapNeeded * m.count, 0);
+    if (minimum > remaining) {
+      distribute(seconds, "area", false);
+    } else {
+      targets.sort((a, b) => b.member.gapNeeded / b.weight - a.member.gapNeeded / a.weight);
+      let rate = remaining / units;
+      for (const { member, weight } of targets) {
+        if (member.gapNeeded > rate * weight) {
+          member.extra = member.gapNeeded;
+          remaining -= member.extra * member.count;
+          units -= weight * member.count;
+          rate = units > 0 ? Math.max(0, remaining) / units : 0;
+        } else {
+          member.extra = rate * weight;
+        }
+      }
+      remaining = 0;
+    }
+  } else if (weightedFinal) distribute(seconds, "area", false);
   else if (scope === "firstThenSecond" || scope === "firstThenAll") {
     distribute(scope === "firstThenSecond" ? seconds : members, inputs.residualDeficitBasis, false);
   }

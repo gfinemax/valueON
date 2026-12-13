@@ -671,7 +671,22 @@ console.log('PASS: household migration, prices, 20.16-billion-won deficit alloca
     assert.equal(current.a.comparisons.find(r=>r.area===18).final,759758824);
     assert.equal(current.a.comparisons.find(r=>r.area===25).final,999191176);
     assert.ok(current.a.comparisons.some(r=>r.difference<400000000));
-    assert.ok(current.a.secondComparisons.every(r=>Math.abs(r.extra/r.area-current.second/2625)<0.001));
+    const assertShared = ({a,second}) => {
+        const ref=a.secondComparisons.find(r=>r.is84);
+        for(const r of a.secondComparisons) {
+            const w=r.area===18?1.13:r.area===25?1.07:1;
+            assert.ok(Math.abs(r.extra/r.area-second/2730.63*w)<0.001);
+            assert.ok(Math.abs(r.final/r.area/(ref.final/ref.area)-w)<1e-9);
+        }
+    };
+    assertShared(current);
+    const actual=run(33552249247,{weightedExtra34:230000000});
+    assertShared(actual);
+    assert.equal(actual.first,29326149976);
+    assert.equal(Math.round(actual.second),4226099271);
+    const unshared=applyContributionPlan(inputs,{...plan,sharePremiums:false},true);
+    const off=run(33552249247,{unitAllocations:unshared.unitAllocations,contributionRates:unshared.contributionRates});
+    assert.ok(off.a.secondComparisons.every(r=>Math.abs(r.extra/r.area-off.second/2625)<0.001));
     assert.equal(current.a.remainingDeficit,0);
     assert.equal(run(50000000000,{weightedExtra34:360000000}).anchor,1300000000);
     assert.equal(run(0).anchor,1020000000);

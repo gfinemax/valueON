@@ -84,6 +84,45 @@ function ExtraInput({ row, change }: { row: MemberComparison; change: ChangeExtr
     </div>;
 }
 
+function PremiumComparison({ first, second, plan }: {
+    first: MemberComparison[]; second: MemberComparison[]; plan: ContributionPlan;
+}) {
+    function premium(rows: MemberComparison[], area: number) {
+        const rate = (size: number) => {
+            const matching = rows.filter(row => row.area === size);
+            const count = matching.reduce((sum, r) => sum + r.count, 0);
+            return count ? matching.reduce((sum, r) => sum + r.final * r.count, 0) / count / size : null;
+        };
+        const reference = rate(34);
+        const price = rate(area);
+        return reference && price !== null ? (price / reference - 1) * 100 : null;
+    }
+    const rows = [18, 25, 34].map(area => ({
+        area, target: area === 18 ? plan.premium18 : area === 25 ? plan.premium25 : 0,
+        first: premium(first, area), second: premium(second, area),
+    }));
+    const differs = (n: number | null, target: number) => n !== null && Math.abs(n - target) >= 0.005;
+    const mismatch = rows.some(r => differs(r.first, r.target) || differs(r.second, r.target));
+    const missing = rows.some(r => r.first === null || r.second === null);
+    return <article>
+        <div className={s.row}><h3>최종 가중치 비교</h3><small>34평 최종 평당가 기준</small></div>
+        <div className={s.scroll}>
+            <table aria-label="최종 가중치 비교">
+                <thead><tr><th>평형</th><th>설정 가중치</th><th>1차 최종</th><th>2차 최종</th></tr></thead>
+                <tbody>{rows.map(r => <tr key={r.area}>
+                    <th>{r.area}평형</th><td>{r.target}%</td>
+                    {[r.first, r.second].map((n, i) => <td key={i} className={differs(n, r.target) ? s.error : undefined}>
+                        {n === null ? "—" : n.toFixed(2) + "%"}
+                    </td>)}
+                </tr>)}</tbody>
+            </table>
+        </div>
+        {mismatch ? <div className={s.warning}>최종 가중치가 설정과 다릅니다. 최소 차액과 개별 기준 단가를 확인하세요.</div>
+            : missing ? <p>배정 세대나 34평 기준가가 없으면 비교할 수 없습니다.</p>
+            : <div className={s.ok}>1·2차 최종 평당가에 설정 가중치가 동일하게 반영됐습니다.</div>}
+    </article>;
+}
+
 function discount(row: MemberComparison, second: boolean) {
     if (row.difference === null) return "—";
     const secondFinal = second ? row.final : row.final + row.difference;
@@ -254,7 +293,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                     {weighted && <>
                         <NumberField label="34평 추가분담금" value={extra34 / 10000} unit="만원" step={100}
                             change={v => update({ weightedExtra34: Math.round(v * 10000) })} />
-                        <p>34평 최종 분담금은 최대 13억원입니다. 최종 평당가에 18평은 {plan.premium18}%, 25평은 {plan.premium25}%를 가산하고 남은 부족금은 2차에 공급면적 비례로 배분합니다.</p>
+                        <p>34평 최종 분담금은 최대 13억원입니다. 최종 평당가에 18평은 {plan.premium18}%, 25평은 {plan.premium25}%를 가산하고 남은 부족금은 2차에 {plan.sharePremiums ? "평형별 가중치를 반영한 공급면적" : "공급면적"} 비례로 배분합니다.</p>
                         <label>최소 차액 적용
                             <Switch aria-label="최소 차액 적용" checked={!!plan.enforceWeightedGap} disabled={!canEdit}
                                 onCheckedChange={enforceWeightedGap => update({ enforceWeightedGap })} />
@@ -343,6 +382,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                     <div className={s.row}><h3>2차조합원</h3><small>세대당 · 단위 만원</small></div>
                     <PriceTable weighted={weighted} second rows={secondRows} gap={gap} />
                 </article>
+                {a.scope === "weightedFinal" && active.sharePremiums && <PremiumComparison first={a.comparisons} second={a.secondComparisons} plan={active} />}
                 <article>
                     <div className={s.row}><h3>{a.scope === "second" ? "2차" : "1차"} 최종 분담금 구성</h3><div className={s.legend}><span>기준 분담금</span><span>추가분담금</span></div></div>
                     {chartRows.map((row, i) => <div className={s.bar} key={i}>
