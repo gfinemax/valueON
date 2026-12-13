@@ -611,9 +611,34 @@ console.log('PASS: household migration, prices, 20.16-billion-won deficit alloca
         assert.equal(Math.round(result.unitPricing.reduce((sum,p)=>sum+p.revenueContribution,0)),Math.round(result.totalRevenue));
         assert.deepEqual(currentContributionPlan(normalizePersistedData({version:16,inputs:JSON.parse(JSON.stringify(applied))})).manualFirst, manualFirst);
         assert.deepEqual(calculateAnalysisResult(applyContributionPlan(applied,plan,false)).deficitAllocation,auto);
+        const linkedPlan = {...plan, manualFirst, linkFirstTo34:true};
+        const linkedInputs = applyContributionPlan(initial,linkedPlan,false);
+        const linkedResult = calculateAnalysisResult(linkedInputs);
+        const linked = linkedResult.deficitAllocation;
+        assert.ok(Math.abs(linked.linkedReduction-3/28)<1e-10);
+        const expected = {18:6071429,25:120535714,34:250000000};
+        for (const r of linked.comparisons) {
+            assert.equal(r.extra,expected[r.area]);
+            assert.equal(r.linkedTo34,r.area!==34);
+            assert.ok(r.difference>=plan.gap-0.01);
+        }
+        assert.equal(Math.round(linked.secondAdjustment),1680000000+13*(6800000-expected[18])+81*(135000000-expected[25]));
+        assert.equal(Math.round(linkedResult.totalRevenue),Math.round(result.totalRevenue));
+        assert.equal(Math.round(linkedResult.unitPricing.reduce((sum,p)=>sum+p.revenueContribution,0)),Math.round(result.totalRevenue));
+        assert.equal(currentContributionPlan(normalizePersistedData({version:16,inputs:JSON.parse(JSON.stringify(linkedInputs))})).linkFirstTo34,true);
+        assert.deepEqual(calculateAnalysisResult({...linkedInputs,linkFirstTo34:false}).deficitAllocation,a);
+        assert.deepEqual(calculateAnalysisResult({...linkedInputs,manualFirst:undefined}).deficitAllocation,auto);
+        const zero = calculateAnalysisResult({...linkedInputs,manualFirst:Object.fromEntries(ids.map(id=>[id,0]))});
+        assert.ok(zero.deficitAllocation.comparisons.every(r=>r.extra===0));
+        const repriced = applyContributionPlan(initial,{...linkedPlan,premium18:14,premium25:8},true);
+        const changed = calculateAnalysisResult(repriced).deficitAllocation;
+        const reference34 = calculateAnalysisResult({...repriced,manualFirst:undefined}).deficitAllocation.comparisons.find(r=>r.is84).extra;
+        const ratio = Math.min(1,250000000 / reference34);
+        assert.ok(changed.comparisons.filter(r=>r.area===18).every(r=>r.extra===Math.round(10400000*ratio)));
+        assert.ok(changed.comparisons.filter(r=>r.area===25).every(r=>r.extra===Math.round(140000000*ratio)));
         const override = value=>calculateAnalysisResult({...applied, manualFirst:Object.fromEntries(ids.map(id=>[id,value]))}).deficitAllocation;
         assert.ok(override(0).comparisons.filter(r=>r.is84).every(r=>r.extra===0));
         assert.ok(override(350000000).comparisons.filter(r=>r.is84).every(r=>r.final===1300000000));
     }
-    console.log('PASS: 34-pyeong manual 25000, transfer 16.8억, cap, reset, zero and persistence');
+    console.log('PASS: 34-pyeong manual 25000, individual and linked reductions, weights, cap, reset, zero and persistence');
 }

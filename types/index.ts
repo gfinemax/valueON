@@ -14,6 +14,7 @@ export interface ContributionPlan {
   premium18: number;
   premium25: number;
   gap: number;
+  linkFirstTo34?: boolean;
   manualFirst?: Record<string, number>;
   fixedSecondTotal?: number;
   scope: "fixedSecond" | "first" | "second" | "all" | "firstThenAll" | "firstThenSecond";
@@ -25,6 +26,7 @@ export interface ContributionPlan {
 export interface MemberComparison {
   allocationIds: string[];
   requestedExtra?: number;
+  linkedTo34?: boolean;
   count: number;
   name: string;
   is84: boolean;
@@ -70,6 +72,7 @@ export interface AnalysisInputs {
   householdScenarios?: HouseholdScenarios;
   allocateDeficitToMembers?: boolean; // 공급면적 비율로 적자 추가분담금 배분
   deficitScope?: ContributionPlan["scope"];
+  linkFirstTo34?: boolean;
   manualFirst?: Record<string, number>;
   fixedSecondTotal?: number;
   residualDeficitBasis?: ContributionPlan["basis"];
@@ -253,6 +256,7 @@ export interface AnalysisResult {
     scope: ContributionPlan["scope"];
     residualAllocated: number;
     secondAdjustment: number;
+    linkedReduction: number;
     comparisons: MemberComparison[];
     secondComparisons: MemberComparison[];
     baseRevenue: number;

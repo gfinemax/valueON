@@ -261,13 +261,33 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
     distribute(scope === "firstThenSecond" ? seconds : members, inputs.residualDeficitBasis, false);
   }
   const residualAllocated = afterFirst - remaining;
-  // Apply edits after the automatic calculation so untouched first-tier rows stay unchanged.
+  // Manual changes are applied after automatic allocation.
   const manual = enabled && scope !== "second" ? inputs.manualFirst : undefined;
+  // Scale the freshly calculated, premium-adjusted amounts, never a previous edit.
+  let reference34 = 0;
+  let reduction34 = 0;
+  if (manual && inputs.linkFirstTo34) {
+    for (const m of firstMembers) {
+      const requested = manual[m.price.allocationId];
+      if (!is34(m.type) || !Number.isSafeInteger(requested) || requested < 0) continue;
+      reference34 += m.extra * m.count;
+      reduction34 += Math.max(0, m.extra - requested) * m.count;
+    }
+  }
+  const linkedReduction = reference34 > 0 ? reduction34 / reference34 : 0;
+  const linked = new Set<string>();
   const previousSecond = seconds.reduce((sum, m) => sum + m.extra * m.count, 0);
   if (manual && Object.keys(manual).length) {
     const increases = [];
     let released = 0;
     for (const m of firstMembers) {
+      if (linkedReduction > 0 && (m.type.supplyArea === 18 || m.type.supplyArea === 25)) {
+        const adjusted = Math.min(m.extra, Math.round(m.extra * (1 - linkedReduction)));
+        released += (m.extra - adjusted) * m.count;
+        m.extra = adjusted;
+        linked.add(m.price.allocationId);
+        continue;
+      }
       const requested = manual[m.price.allocationId];
       if (!Number.isSafeInteger(requested) || requested < 0) continue;
       const ceiling = is34(m.type) ? Math.max(0, 1_300_000_000 - m.price.totalPrice) : Infinity;
@@ -320,7 +340,8 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   function memberRow(member: typeof members[number], difference: number | null) {
     return {
       allocationIds: [member.price.allocationId],
-      requestedExtra: member.price.tier === "1st" ? manual?.[member.price.allocationId] : undefined,
+      linkedTo34: linked.has(member.price.allocationId),
+      requestedExtra: !linked.has(member.price.allocationId) && member.price.tier === "1st" ? manual?.[member.price.allocationId] : undefined,
       count: member.count,
       name: member.type.name,
       is84: is34(member.type),
@@ -352,7 +373,7 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   }
 
   return {
-    deficitAllocation: { enabled, scope, residualAllocated, secondAdjustment, comparisons, secondComparisons, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },
+    deficitAllocation: { enabled, scope, residualAllocated, secondAdjustment, linkedReduction, comparisons, secondComparisons, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },
     totalProjectCost,
     costPerPyung,
     estimatedPrices: {

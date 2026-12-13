@@ -19,6 +19,7 @@ export function currentContributionPlan(inputs: AnalysisInputs): ContributionPla
     premium25: MEMBER_PREMIUM[25],
     ...inputs.contributionRates,
     gap: inputs.minimumMemberGap ?? 400_000_000,
+    linkFirstTo34: inputs.linkFirstTo34,
     manualFirst: inputs.manualFirst,
     fixedSecondTotal: inputs.fixedSecondTotal,
     scope: inputs.deficitScope ?? "first",
@@ -52,6 +53,7 @@ export function applyContributionPlan(inputs: AnalysisInputs, plan: Contribution
   return {
     ...inputs,
     contributionRates: { rate, secondRate, sharePremiums, premium18, premium25 },
+    linkFirstTo34: plan.linkFirstTo34,
     manualFirst: plan.manualFirst,
     fixedSecondTotal: plan.fixedSecondTotal,
     deficitScope: scope,

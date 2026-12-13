@@ -49,7 +49,7 @@ function NumberField({ label, value, unit, change, step = 1, min = 0 }: {
 function groupComparisons(rows: MemberComparison[]) {
     const groups = new Map<string, typeof rows[number]>();
     for (const row of rows) {
-        const key = [row.area, row.base, row.extra, row.difference, row.requestedExtra].join("/");
+        const key = [row.area, row.base, row.extra, row.difference, row.requestedExtra, row.linkedTo34].join("/");
         const previous = groups.get(key);
         groups.set(key, previous
             ? { ...row, allocationIds: [...previous.allocationIds, ...row.allocationIds], count: previous.count + row.count, name: row.area + "평" }
@@ -93,7 +93,7 @@ function PriceTable({ rows, gap, change }: { rows: MemberComparison[]; gap: numb
                     <th>{row.name.endsWith("평") ? row.name : row.name + " · " + row.area + "평"}</th><td>{row.count}</td>
                     {[row.base / row.area, row.base, row.extra, row.final].map((value, j) =>
                         <td key={j} title={formatKoreanCurrency(Math.round(value)) + "원"}>
-                            {j === 2 && change ? <ExtraInput key={row.allocationIds.join(",")} row={row} change={change} /> : <>{man(value)}{j === 2 && row.requestedExtra !== undefined && " (수동)"}</>}
+                            {j === 2 && row.linkedTo34 ? <span title="34평 감액률 연동">{man(value)} <small>연동</small></span> : j === 2 && change ? <ExtraInput key={row.allocationIds.join(",")} row={row} change={change} /> : <>{man(value)}{j === 2 && row.requestedExtra !== undefined && " (수동)"}</>}
                         </td>)}
                     <td className={row.difference !== null && Math.round(row.difference) < gap ? s.error : ""}>{row.difference === null ? "—" : man(row.difference)}</td>
                 </tr>)}</tbody>
@@ -144,13 +144,15 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
     };
     const canAdjust = canEdit && valid && a.enabled && a.scope !== "second";
     const hasManual = rows.some(row => row.requestedExtra !== undefined);
+    // Previously saved manual plans stay independent until the user enables linking.
+    const linkedMode = plan.linkFirstTo34 ?? !rows.some(row => row.is84 && row.requestedExtra !== undefined);
     const changeExtra: ChangeExtra = (ids, amount) => {
         const manualFirst = { ...plan.manualFirst };
         for (const id of ids) {
             if (amount === undefined) delete manualFirst[id];
             else manualFirst[id] = amount;
         }
-        update({ manualFirst: Object.keys(manualFirst).length ? manualFirst : undefined });
+        update({ linkFirstTo34: linkedMode, manualFirst: Object.keys(manualFirst).length ? manualFirst : undefined });
     };
     function save(apply: boolean) {
         if (!canEdit || !valid || (apply && !unlocked)) return;
@@ -274,6 +276,19 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
             <div className={s.results}>
                 <article>
                     <div className={s.row}><h3>1차조합원</h3><small>세대당 · 단위 만원</small></div>
+                    {type84 && a.enabled && a.scope !== "second" && (canAdjust || linkedMode) && (
+                        <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                            <label className="flex items-center gap-2 font-semibold">
+                                <input type="checkbox" className="size-4 accent-emerald-700" disabled={!canAdjust}
+                                    checked={linkedMode} onChange={e => update({ linkFirstTo34: e.target.checked })} />
+                                34평 감액률을 18평·25평에 연동
+                            </label>
+                            {linkedMode && <div className="mt-1 text-xs text-slate-600">
+                                {a.linkedReduction > 0 ? "가중치 반영 후 세대당 " + (a.linkedReduction * 100).toFixed(2) + "% 감액 중입니다. 개별 입력은 연동을 해제하세요."
+                                    : "34평을 자동 계산액보다 낮추면 18평·25평도 가중치가 반영된 자동 계산액에서 같은 비율로 줄어듭니다."}
+                            </div>}
+                        </div>
+                    )}
                     <PriceTable rows={rows} gap={gap} change={canAdjust ? changeExtra : undefined} />
                     {canAdjust && <p>추가분담금 칸에 세대당 금액을 만원 단위로 입력하세요. 줄인 금액은 2차에 자동 배분합니다. 34평 최종 상한은 13억원입니다.</p>}
                     {hasManual && <>
