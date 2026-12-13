@@ -1,6 +1,13 @@
 import { MEMBER_PREMIUM, FIRST_MEMBER_PRICE_PER_PYUNG, SECOND_MEMBER_PRICE_PER_PYUNG, weightedMemberRate } from "@/constants/defaultValues";
 import type { AnalysisInputs, ContributionPlan } from "@/types";
 
+export const scopeLabels: Record<ContributionPlan["scope"], string> = {
+  first: "1차 조합원만",
+  all: "전체 조합원",
+  firstThenSecond: "1차 우선 → 2차 조합원",
+  firstThenAll: "1차 우선 → 전체 조합원",
+};
+
 export function currentContributionPlan(inputs: AnalysisInputs): ContributionPlan {
   return {
     rate: FIRST_MEMBER_PRICE_PER_PYUNG,
@@ -11,6 +18,7 @@ export function currentContributionPlan(inputs: AnalysisInputs): ContributionPla
     ...inputs.contributionRates,
     gap: inputs.minimumMemberGap ?? 400_000_000,
     scope: inputs.deficitScope ?? "first",
+    residualBasis: inputs.residualDeficitBasis ?? "area",
     basis: inputs.deficitBasis ?? "area",
     enabled: inputs.allocateDeficitToMembers ?? true,
   };
@@ -42,6 +50,7 @@ export function applyContributionPlan(inputs: AnalysisInputs, plan: Contribution
     contributionRates: { rate, secondRate, sharePremiums, premium18, premium25 },
     deficitScope: scope,
     deficitBasis: basis,
+    residualDeficitBasis: plan.residualBasis ?? "area",
     minimumMemberGap: gap,
     allocateDeficitToMembers: enabled,
     // Changing allocation rules alone must preserve manually edited unit prices.

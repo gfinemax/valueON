@@ -347,6 +347,37 @@ assert.ok(capped.deficitAllocation.remainingDeficit > 0);
 assert.ok(capped.deficitAllocation.comparisons.every(r=>Math.round(r.difference)===400000000));
 assert.equal(Math.round(capped.estimatedPrices.type84),1470000000);
 assert.equal(Math.round(capped.totalRevenue + capped.deficitAllocation.remainingDeficit),358422000000);
+// Leave exactly 84.61억원 after the first tier reaches the gap limit.
+const stagedInputs = structuredClone(reference);
+const residual = 8461000000;
+stagedInputs.advancedCategories[0].items[0].amount = capped.totalRevenue + residual;
+for (const scope of ['firstThenSecond', 'firstThenAll']) {
+    for (const residualBasis of ['equal', 'area', 'price']) {
+        const plan = { ...currentContributionPlan(stagedInputs), scope, residualBasis };
+        const applied = applyContributionPlan(stagedInputs, plan, false);
+        assert.deepEqual(currentContributionPlan(normalizePersistedData({version:16, inputs:applied})),plan);
+        const staged = calculateAnalysisResult(applied);
+        const a = staged.deficitAllocation;
+        assert.equal(Math.round(a.residualAllocated), residual);
+        assert.equal(a.remainingDeficit, 0);
+        assert.equal(staged.totalRevenue, staged.totalProjectCost);
+        assert.ok(a.comparisons.every(r => Math.round(r.difference) >= plan.gap));
+        const rows = [...a.comparisons, ...a.secondComparisons];
+        const weight = row => residualBasis === 'equal' ? 1 : residualBasis === 'area' ? row.area : row.base;
+        const targets = scope === 'firstThenSecond' ? a.secondComparisons : rows;
+        const totalWeight = targets.reduce((sum,r)=>sum + weight(r)*r.count,0);
+        for (const [i,row] of rows.entries()) {
+            const initial = capped.deficitAllocation.comparisons[i]?.extra ?? 0;
+            const extra = targets.includes(row) ? residual * weight(row) / totalWeight : 0;
+            assert.ok(Math.abs(row.extra - initial - extra) < 0.001);
+        }
+        assert.equal(calculateAnalysisResult({...applied,allocateDeficitToMembers:false}).deficitAllocation.allocatedTotal,0);
+    }
+}
+const noSecond = {...stagedInputs, deficitScope:'firstThenSecond',
+    unitAllocations:stagedInputs.unitAllocations.filter(a=>a.tier!=='2nd' && a.tier!=='1st')};
+assert.ok(calculateAnalysisResult(noSecond).deficitAllocation.remainingDeficit > 0);
+console.log('PASS: staged allocation, 84.61억 remainder, all six combinations and persistence');
 const originalInputsJson = JSON.stringify(deficitInputs);
 const deficitResult = calculateAnalysisResult(deficitInputs);
 assert.equal(deficitResult.deficitAllocation.deficit,20160000000);

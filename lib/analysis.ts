@@ -178,48 +178,63 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   const baseRevenue = totalRevenue;
   const deficit = Math.max(0, totalProjectCost - baseRevenue);
   const enabled = inputs.allocateDeficitToMembers ?? true;
-  const scope = inputs.deficitScope === "all" ? "all" : "first";
+  const scope = inputs.deficitScope ?? "first";
   const byId = new Map(calculatedUnitPricing.map(p => [p.allocationId, p]));
   const members = memberAllocations.flatMap(a => {
     const type = inputs.unitTypes.find(t => t.id === a.unitTypeId);
     const price = byId.get(a.id);
     if (!price || !type || type.category !== "APARTMENT" || type.supplyArea <= 0 || a.count <= 0) return [];
-    return [{ type, price, count: a.count, area: type.supplyArea * a.count, extra: 0, cap: Infinity }];
+    return [{ type, price, count: a.count, area: type.supplyArea * a.count, extra: 0, gapNeeded: 0, cap: Infinity }];
   });
-  const eligible = members.filter(m => scope === "all" || m.price.tier === "1st");
+  const firstMembers = members.filter(m => m.price.tier === "1st");
+  const seconds = members.filter(m => m.price.tier === "2nd");
+  const eligible = scope === "first" ? firstMembers : members;
   const memberArea = eligible.reduce((sum, m) => sum + m.area, 0);
   const memberCount = eligible.reduce((sum, m) => sum + m.count, 0);
   const gap = inputs.minimumMemberGap ?? 400_000_000;
-  const pairs = members.filter(m => m.price.tier === "1st").map(first => {
-    const seconds = members.filter(m => m.type.id === first.type.id && m.price.tier === "2nd");
-    for (const second of seconds) {
+  const pairs = firstMembers.map(first => {
+    const matching = seconds.filter(m => m.type.id === first.type.id);
+    for (const second of matching) {
       const room = second.price.totalPrice - first.price.totalPrice - gap;
-      if (scope === "first") first.cap = Math.min(first.cap, Math.max(0, room));
-      else second.extra = Math.max(second.extra, -room);
+      first.cap = Math.min(first.cap, Math.max(0, room));
+      second.gapNeeded = Math.max(second.gapNeeded, -room);
     }
-    return { first, seconds };
+    return { first, seconds: matching };
   });
 
-  // In all-member mode, restore any missing gap before spreading the balance.
-  const required = eligible.reduce((sum, m) => sum + m.extra * m.count, 0);
   const budget = enabled ? deficit : 0;
-  const scale = required > budget ? budget / required : 1;
-  let remaining = Math.max(0, budget - required);
-  // Saturate constrained rows first, redistributing the rest by the selected weight.
-  const weighted = eligible.map(m => ({
-    member: m,
-    weight: inputs.deficitBasis === "equal" ? 1
-      : inputs.deficitBasis === "price" ? m.price.totalPrice : m.type.supplyArea,
-  })).filter(row => row.weight > 0);
-  let weightLeft = weighted.reduce((sum, row) => sum + row.weight * row.member.count, 0);
-  for (const m of eligible) m.extra *= scale;
-  weighted.sort((a, b) => a.member.cap / a.weight - b.member.cap / b.weight);
-  for (const { member: m, weight } of weighted) {
-    const share = Math.min(m.cap, remaining * weight / weightLeft);
-    m.extra += share;
-    remaining = Math.max(0, remaining - share * m.count);
-    weightLeft -= weight * m.count;
+  let remaining = budget;
+  function distribute(targets: typeof members, basis: AnalysisInputs["deficitBasis"], firstOnly: boolean) {
+    if (remaining <= 0) return;
+    // When second-tier members participate, close existing price gaps first.
+    if (!firstOnly) {
+      const required = seconds.reduce((sum, m) => sum + m.gapNeeded * m.count, 0);
+      const scale = required > remaining ? remaining / required : 1;
+      for (const m of seconds) m.extra += m.gapNeeded * scale;
+      remaining = Math.max(0, remaining - required);
+    }
+    const weighted = targets.map(member => ({
+      member,
+      cap: firstOnly ? member.cap : Infinity,
+      weight: basis === "equal" ? 1 : basis === "price" ? member.price.totalPrice : member.type.supplyArea,
+    })).filter(row => row.weight > 0);
+    let weightLeft = weighted.reduce((sum, row) => sum + row.weight * row.member.count, 0);
+    if (firstOnly) weighted.sort((a, b) => a.cap / a.weight - b.cap / b.weight);
+    for (const { member, weight, cap } of weighted) {
+      if (remaining <= 0 || weightLeft <= 0) break;
+      const share = Math.min(cap, remaining * weight / weightLeft);
+      member.extra += share;
+      remaining = Math.max(0, remaining - share * member.count);
+      weightLeft -= weight * member.count;
+    }
   }
+  if (scope === "all") distribute(members, inputs.deficitBasis, false);
+  else distribute(firstMembers, inputs.deficitBasis, true);
+  const afterFirst = remaining;
+  if (scope === "firstThenSecond" || scope === "firstThenAll") {
+    distribute(scope === "firstThenSecond" ? seconds : members, inputs.residualDeficitBasis, false);
+  }
+  const residualAllocated = afterFirst - remaining;
   const allocatedTotal = budget - (remaining < 0.001 ? 0 : remaining);
   const additionalPerPyung = memberArea ? allocatedTotal / memberArea : 0;
   const extras = new Map(eligible.map(m => [m.price.allocationId, m.extra]));
@@ -266,7 +281,7 @@ export function calculateAnalysisResult(inputs: AnalysisInputs): AnalysisResult 
   }
 
   return {
-    deficitAllocation: { enabled, scope, comparisons, secondComparisons, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },
+    deficitAllocation: { enabled, scope, residualAllocated, comparisons, secondComparisons, baseRevenue, deficit, memberArea, memberCount, additionalPerPyung, allocatedTotal, remainingDeficit: deficit - allocatedTotal },
     totalProjectCost,
     costPerPyung,
     estimatedPrices: {

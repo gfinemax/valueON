@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { calculateAnalysisResult } from "@/lib/analysis";
-import { applyContributionPlan, changedRates, currentContributionPlan } from "@/lib/contribution-plan";
+import { applyContributionPlan, changedRates, currentContributionPlan, scopeLabels } from "@/lib/contribution-plan";
 import { formatKoreanCurrency, formatKrwEok } from "@/utils/currency";
 import type { AnalysisInputs, AnalysisResult, ContributionPlan, MemberComparison } from "@/types";
 import s from "./contribution.module.css";
@@ -84,6 +84,8 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
     const saved = slot === "current" ? current : inputs.contributionAlternatives?.[slot];
     const draft = canEdit ? drafts[slot] : undefined;
     const plan = draft ?? saved ?? current;
+    const staged = plan.scope === "firstThenSecond" || plan.scope === "firstThenAll";
+    const basisOptions = <><option value="area">공급면적 비례</option><option value="equal">세대별 균등</option><option value="price">기준 분담금 비례</option></>;
     const dirty = !!draft;
     const preview = dirty || slot !== "current";
     const changes = changedRates(inputs, plan);
@@ -182,12 +184,18 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                     <DeficitAllocationSwitch enabled={plan.enabled} isEditMode={canEdit} onEnabledChange={enabled => update({ enabled })} />
                     <NumberField label="최소 차액" value={plan.gap / 1e8} unit="억원" step={0.1}
                         change={v => update({ gap: Math.round(v * 1e8) })} />
-                    <label>배분 대상<select value={plan.scope} onChange={e => update({ scope: e.target.value as ContributionPlan["scope"] })}>
-                        <option value="first">1차 조합원만</option><option value="all">전체 조합원</option>
+                    <label className={s.scope}>배분 대상<select value={plan.scope} onChange={e => update({ scope: e.target.value as ContributionPlan["scope"] })}>
+                        {Object.entries(scopeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                     </select></label>
-                    <label>배분 방식<select value={plan.basis} onChange={e => update({ basis: e.target.value as ContributionPlan["basis"] })}>
-                        <option value="area">공급면적 비례</option><option value="equal">세대별 균등</option><option value="price">기준 분담금 비례</option>
+                    <label>{staged ? "1차 배분 방식" : "배분 방식"}<select value={plan.basis} onChange={e => update({ basis: e.target.value as ContributionPlan["basis"] })}>
+                        {basisOptions}
                     </select></label>
+                    {staged && <>
+                        <label>잔여액 배분<select value={plan.residualBasis ?? "area"} onChange={e => update({ residualBasis: e.target.value as ContributionPlan["basis"] })}>
+                            {basisOptions}
+                        </select></label>
+                        <p>최소 차액을 지키며 1차에 먼저 배분하고, 남은 금액만 {plan.scope === "firstThenSecond" ? "2차 조합원에게" : "전체 조합원에게"} 배분합니다.</p>
+                    </>}
                 </fieldset>
                 {isEditMode && !unlocked && <p>현재안 변경과 대안 적용에는 평형별 배정 관리자 PIN이 필요합니다. 대안 작성과 저장은 잠금 상태에서도 가능합니다.</p>}
                 {!isEditMode && <p>현재안은 상단에서 잠금을 해제하고, 대안은 편집 모드에서 변경할 수 있습니다.</p>}
@@ -206,12 +214,13 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, o
                     <div className={s.row}><h3>1차조합원</h3><small>세대당 · 단위 만원</small></div>
                     <PriceTable rows={rows} gap={gap} />
                     {!!violations.length && <p className={s.error}>{violations.map(row => row.name).join(", ")}의 차액이 {formatKrwEok(gap, 4)} 미만입니다. 기본 단가를 확인하세요.</p>}
-                    {a.scope === "all" && a.enabled && <p>1차 추가분담금 {formatKrwEok(a.allocatedTotal - secondExtra, 2)} · 2차 추가분담금 {formatKrwEok(Math.max(0, secondExtra), 2)}</p>}
+                    {staged && valid && a.enabled && <p>1차 우선 배분 {formatKrwEok(a.allocatedTotal - a.residualAllocated, 2)} · 잔여액 배분({a.scope === "firstThenSecond" ? "2차" : "전체"}) {formatKrwEok(a.residualAllocated, 2)}</p>}
+                    {a.scope !== "first" && a.enabled && <p>1차 추가분담금 {formatKrwEok(a.allocatedTotal - secondExtra, 2)} · 2차 추가분담금 {formatKrwEok(Math.max(0, secondExtra), 2)}</p>}
                     <div className={a.remainingDeficit > 0 ? s.warning : s.ok}>
                         {!a.enabled ? "자동 배분이 꺼져 있어 기본 수입만 반영합니다." :
                             !a.memberCount ? "배분 대상 세대수와 공급면적을 확인하세요." :
                             a.remainingDeficit > 0 ? "배분 후 " + formatKoreanCurrency(Math.round(a.remainingDeficit)) + "원이 부족합니다. 최소 차액과 배분 대상을 확인하세요." :
-                            a.deficit === 0 ? "기본 수입으로 총사업비를 충당합니다." : a.memberCount + "세대에 배분해 총사업비를 충당합니다."}
+                            a.deficit === 0 ? "기본 수입으로 총사업비를 충당합니다." : [...a.comparisons, ...a.secondComparisons].reduce((n, r) => n + (r.extra > 0 ? r.count : 0), 0) + "세대에 배분해 총사업비를 충당합니다."}
                     </div>
                 </article>
                 <article>

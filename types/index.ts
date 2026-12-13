@@ -14,7 +14,8 @@ export interface ContributionPlan {
   premium18: number;
   premium25: number;
   gap: number;
-  scope: "first" | "all";
+  scope: "first" | "all" | "firstThenAll" | "firstThenSecond";
+  residualBasis?: ContributionPlan["basis"];
   basis: "area" | "equal" | "price";
   enabled: boolean;
 }
@@ -65,6 +66,7 @@ export interface AnalysisInputs {
   householdScenarios?: HouseholdScenarios;
   allocateDeficitToMembers?: boolean; // 공급면적 비율로 적자 추가분담금 배분
   deficitScope?: ContributionPlan["scope"];
+  residualDeficitBasis?: ContributionPlan["basis"];
   deficitBasis?: ContributionPlan["basis"];
   minimumMemberGap?: number;
   contributionRates?: Pick<ContributionPlan, "rate" | "secondRate" | "sharePremiums" | "premium18" | "premium25">;
@@ -233,7 +235,8 @@ export interface AnalysisResult {
   totalRevenue?: number;
   deficitAllocation?: {
     enabled: boolean;
-    scope: "first" | "all";
+    scope: ContributionPlan["scope"];
+    residualAllocated: number;
     comparisons: MemberComparison[];
     secondComparisons: MemberComparison[];
     baseRevenue: number;

@@ -8,7 +8,8 @@ import type {
 import { ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { CommercialSalePanel } from "./commercial-sale-panel";
 import { commercialId, commercialName } from "@/lib/commercial-sale";
-import { CommercialSale, AnalysisResult, IncomeCategoryId, IncomeCategoryMetadata, MemberTier, UnitAllocation, UnitType } from "@/types";
+import { scopeLabels } from "@/lib/contribution-plan";
+import { ContributionPlan, CommercialSale, AnalysisResult, IncomeCategoryId, IncomeCategoryMetadata, MemberTier, UnitAllocation, UnitType } from "@/types";
 import { Plus, Trash2, GripVertical, PanelRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,7 +32,7 @@ interface IncomeCategorySectionProps {
     unitPricing?: AnalysisResult["unitPricing"];
     onUpdateAllocation: (id: string, field: keyof UnitAllocation, value: number | string) => void;
     isEditMode?: boolean;
-    deficitAllocation?: { enabled: boolean; scope: "first" | "all"; unlocked: boolean; onExpand: () => void };
+    deficitAllocation?: { enabled: boolean; scope: ContributionPlan["scope"]; unlocked: boolean; onExpand: () => void };
     summaryContent?: ReactNode;
     incomeCategoryMetadata?: IncomeCategoryMetadata[];
     onUpdateCategoryTitle?: (id: string, title: string) => void;
@@ -552,7 +553,7 @@ export function IncomeCategorySection({
                             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
                                 <a className="text-xs font-semibold text-emerald-700 underline" href="#contributions" onClick={deficitAllocation.onExpand}>분담금 설정</a>
                                 {!deficitAllocation.unlocked && <span className="text-xs text-slate-600">현재안 잠김</span>}
-                                <span className="text-xs text-slate-500">{deficitAllocation.enabled ? (deficitAllocation.scope === "first" ? "1차 조합원만 배분" : "1·2차 조합원 배분") : "기본 단가로 계산 중"}</span>
+                                <span className="text-xs text-slate-500">{deficitAllocation.enabled ? scopeLabels[deficitAllocation.scope] : "기본 단가로 계산 중"}</span>
                             </div>
                         )}
                     </div>
