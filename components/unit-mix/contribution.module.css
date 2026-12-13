@@ -10,10 +10,8 @@
 }
 .row, .tabs, .legend, .actions {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
 .row {justify-content:space-between}
-.panel h2 {font-size:21px; font-weight:750}
 .panel h3, .settings summary {font-size:17px; font-weight:700}
 .panel small, .settings p, .results p {font-size:12px; color:#516479; font-weight:500}
-.panel h2 small {vertical-align:middle; background:#e0f5ed; color:#02684e; border-radius:6px; padding:4px 9px}
 .tabs button, .actions button {padding:8px 13px; font-weight:600; font-size:13px; border-radius:9px; background:white; border:1px solid var(--line); cursor:pointer}
 .tabs button[aria-pressed=true], .actions button:last-child {background:#123f39; color:white; border-color:#123f39}
 .actions button:disabled {opacity:.45;cursor:default}
@@ -43,6 +41,7 @@
 .input input, .settings select {width:144px; border:1px solid #ced9df; border-radius:8px; padding:9px 7px; background:#fafcfd; font-weight:600; color:#17283d; opacity:1; height:41px}
 .input input {text-align:right; padding-right:43px; font-size:16px; appearance:textfield}
 .input input::-webkit-inner-spin-button {appearance:none}
+.settings fieldset:disabled input, .settings fieldset:disabled select {background:#f1f5f9; color:#475569; cursor:not-allowed}
 .settings hr {margin:16px 0; border-color:var(--line)}
 .weights label {flex:1; min-width:0}
 .weights input {margin-top:5px; padding-right:26px; width:100%; color:var(--mint)}

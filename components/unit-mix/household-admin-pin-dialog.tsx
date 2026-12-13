@@ -5,15 +5,16 @@ import { Button } from "@/components/ui/button";
 import { DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
-export function HouseholdAdminPinDialog({ onUnlock }: { onUnlock: (pin: string) => Promise<string | null> }) {
+export function HouseholdAdminPinDialog({ onUnlock, title }: { title?: string; onUnlock: (pin: string) => Promise<string | null> }) {
     return (
         <DialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-lg">
-            <HouseholdAdminPinForm onUnlock={onUnlock} />
+            <HouseholdAdminPinForm title={title} onUnlock={onUnlock} />
         </DialogContent>
     );
 }
 
-export function HouseholdAdminPinForm({ onUnlock, onCancel }: {
+export function HouseholdAdminPinForm({ onUnlock, onCancel, title }: {
+    title?: string;
     onUnlock: (pin: string) => Promise<string | null>;
     onCancel?: () => void;
 }) {
@@ -24,7 +25,7 @@ export function HouseholdAdminPinForm({ onUnlock, onCancel }: {
     return (
         <>
             <DialogHeader>
-                <DialogTitle>세대수 조정 관리자 인증</DialogTitle>
+                <DialogTitle>{title ?? "세대수 조정 관리자 인증"}</DialogTitle>
                 <DialogDescription>관리자용 4자리 숫자 PIN을 입력해 주세요.</DialogDescription>
             </DialogHeader>
             <form className="grid gap-4" onSubmit={async (event) => {

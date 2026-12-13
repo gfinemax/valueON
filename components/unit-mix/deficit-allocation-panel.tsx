@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { calculateAnalysisResult } from "@/lib/analysis";
@@ -30,7 +30,9 @@ type Props = {
     inputs: AnalysisInputs;
     result: AnalysisResult;
     isEditMode: boolean;
-    onSave: (plan: ContributionPlan, slot?: "one" | "two", reprice?: boolean) => void;
+    unlocked: boolean;
+    lockControl: ReactNode;
+    onSave: (plan: ContributionPlan, slot?: "one" | "two", reprice?: boolean) => boolean;
 };
 
 function NumberField({ label, value, unit, change, step = 1, min = 0 }: {
@@ -57,14 +59,16 @@ function groupComparisons(rows: NonNullable<AnalysisResult["deficitAllocation"]>
     return Array.from(groups.values());
 }
 
-export function DeficitAllocationPanel({ inputs, result, isEditMode, onSave }: Props) {
+export function DeficitAllocationPanel({ inputs, result, isEditMode, unlocked, lockControl, onSave }: Props) {
     const [slot, setSlot] = useState<Slot>("current");
     const [drafts, setDrafts] = useState<Partial<Record<Slot, ContributionPlan>>>({});
     const [message, setMessage] = useState("");
+    const canEdit = isEditMode && (unlocked || slot !== "current");
     const current = currentContributionPlan(inputs);
     const saved = slot === "current" ? current : inputs.contributionAlternatives?.[slot];
-    const plan = drafts[slot] ?? saved ?? current;
-    const dirty = !!drafts[slot];
+    const draft = canEdit ? drafts[slot] : undefined;
+    const plan = draft ?? saved ?? current;
+    const dirty = !!draft;
     const preview = dirty || slot !== "current";
     const reprice = (slot !== "current" && (!!saved || dirty)) || plan.rate !== current.rate ||
         plan.premium18 !== current.premium18 || plan.premium25 !== current.premium25;
@@ -84,17 +88,21 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, onSave }: P
     const secondExtra = a.allocatedTotal - a.comparisons.reduce((sum, row) => sum + row.extra * row.count, 0);
     const violations = rows.filter(row => row.difference !== null && Math.round(row.difference) < gap);
     const update = (patch: Partial<ContributionPlan>) => {
+        if (!canEdit) return;
         setMessage("");
         setDrafts(prev => ({ ...prev, [slot]: { ...plan, ...patch } }));
     };
     function save(apply: boolean) {
-        if (!isEditMode || !valid) return;
+        if (!canEdit || !valid || (apply && !unlocked)) return;
         if (!apply && slot !== "current") {
             onSave(plan, slot);
             setDrafts(prev => ({ ...prev, [slot]: undefined }));
             setMessage(slots[slot] + " 설정을 저장했습니다.");
         } else {
-            onSave(plan, undefined, reprice);
+            if (!onSave(plan, undefined, reprice)) {
+                setMessage("인증이 만료되었습니다. 다시 잠금을 해제해 주세요.");
+                return;
+            }
             setDrafts(prev => ({ ...prev, current: undefined, [slot]: undefined }));
             setSlot("current");
             setMessage("현재 수입에 반영했습니다.");
@@ -102,13 +110,14 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, onSave }: P
     }
     return <section className={s.panel} aria-label="조합원 분담금">
         <div className={s.row}>
-            <h2>조합원 분담금 {preview && <small>미리보기</small>}</h2>
+            {lockControl}
             <div className={s.tabs}>{(Object.keys(slots) as Slot[]).map(id =>
                 <button key={id} type="button" aria-pressed={slot === id}
                     onClick={() => { setSlot(id); setMessage(""); }}>
-                    {slots[id]}{drafts[id] ? " *" : ""}
+                    {slots[id]}{drafts[id] && (id !== "current" || unlocked) ? " *" : ""}
                 </button>)}</div>
         </div>
+        {preview && <p className="text-sm font-semibold text-emerald-800">{slots[slot]} 미리보기 · 현재 수입에는 아직 적용되지 않았습니다.</p>}
         <div className={s.summary} aria-live="polite">
             <div className={s.metrics}>{([
                 ["총사업비", cost], ["기본 수입", a.baseRevenue], ["필요 추가분담금", a.deficit],
@@ -131,7 +140,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, onSave }: P
         <div className={s.layout}>
             <details className={s.settings} open>
                 <summary><SlidersHorizontal size={17} />분담금 설정<ChevronDown size={18} /></summary>
-                <fieldset disabled={!isEditMode}>
+                <fieldset disabled={!canEdit}>
                     <div className={s.row}><span>총사업비 · 지출 연동</span><b>{formatKrwEok(cost, 2)}</b></div>
                     <NumberField label="기준 평당가" value={Number((plan.rate / 10000).toFixed(5))} unit="만원" step={50} min={1}
                         change={v => update({ rate: Math.round(v * 10000) })} />
@@ -146,7 +155,7 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, onSave }: P
                         <label>34평형<span className={s.input}><input disabled value="0" readOnly /><span>%</span></span></label>
                     </div>
                     <hr />
-                    <DeficitAllocationSwitch enabled={plan.enabled} isEditMode={isEditMode} onEnabledChange={enabled => update({ enabled })} />
+                    <DeficitAllocationSwitch enabled={plan.enabled} isEditMode={canEdit} onEnabledChange={enabled => update({ enabled })} />
                     <NumberField label="최소 차액" value={plan.gap / 1e8} unit="억원" step={0.1}
                         change={v => update({ gap: Math.round(v * 1e8) })} />
                     <label>배분 대상<select value={plan.scope} onChange={e => update({ scope: e.target.value as ContributionPlan["scope"] })}>
@@ -156,13 +165,15 @@ export function DeficitAllocationPanel({ inputs, result, isEditMode, onSave }: P
                         <option value="area">공급면적 비례</option><option value="equal">세대별 균등</option><option value="price">기준 분담금 비례</option>
                     </select></label>
                 </fieldset>
-                <p>{!isEditMode ? "편집 모드에서 변경할 수 있습니다." : !valid ? "평당가는 0보다 크게, 나머지는 0 이상으로 입력하세요. 현재안 결과를 표시합니다." :
-                    preview ? "적용 전에는 기존 수입이 유지됩니다. " + (reprice ? "적용 시 1차 개별 단가를 가중치 기준으로 교체합니다." : "개별 단가는 유지됩니다.") : "값을 바꾸면 결과를 먼저 확인할 수 있습니다."}</p>
+                {isEditMode && !unlocked && <p>현재안 변경과 대안 적용에는 평형별 배정 관리자 PIN이 필요합니다. 대안 작성과 저장은 잠금 상태에서도 가능합니다.</p>}
+                {!isEditMode && <p>편집 모드에서 변경할 수 있습니다.</p>}
+                {canEdit && <p>{!valid ? "평당가는 0보다 크게, 나머지는 0 이상으로 입력하세요. 현재안 결과를 표시합니다." :
+                    preview ? "적용 전에는 기존 수입이 유지됩니다. " + (reprice ? "적용 시 1차 개별 단가를 가중치 기준으로 교체합니다." : "개별 단가는 유지됩니다.") : "값을 바꾸면 결과를 먼저 확인할 수 있습니다."}</p>}
                 {slot !== "current" && !saved && <p>저장 전인 대안입니다. 현재안의 설정을 기준으로 시작합니다.</p>}
                 {isEditMode && preview && <div className={s.actions}>
                     <button onClick={() => { setDrafts(prev => ({ ...prev, [slot]: undefined })); setMessage(""); }}>변경 취소</button>
                     {slot !== "current" && <button disabled={!valid} onClick={() => save(false)}>대안 저장</button>}
-                    <button disabled={!valid} onClick={() => save(true)}>현재 수입에 적용</button>
+                    <button disabled={!valid || !unlocked} onClick={() => save(true)}>현재 수입에 적용</button>
                 </div>}
                 {message && <p role="status">{message}</p>}
             </details>

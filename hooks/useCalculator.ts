@@ -264,14 +264,28 @@ export function useCalculator() {
         return () => window.clearTimeout(timeout);
     }, [householdAdmin]);
 
-    const unlockHouseholdAdmin = async (pin: string): Promise<string | null> => {
+    const [planAccessUntil, setPlanAccessUntil] = useState(0);
+    useEffect(() => {
+        if (!planAccessUntil) return;
+        const timer = window.setTimeout(() => setPlanAccessUntil(0), Math.max(0, planAccessUntil - Date.now()));
+        return () => window.clearTimeout(timer);
+    }, [planAccessUntil]);
+
+    const authenticateAdmin = async (pin: string, purpose: "households" | "contributions"): Promise<string | null> => {
         if (!/^[0-9]{4}$/.test(pin)) return "숫자 4자리를 입력해 주세요.";
         try {
             const result = await householdAdminRequest<{ status: string; token?: string; expires_at?: string }>("login", { p_pin: pin });
             const expiresAt = Date.parse(result.expires_at ?? "");
             if (result.status === "ok" && result.token && expiresAt > Date.now()) {
-                setHouseholdAdmin({ token: result.token, expiresAt });
-                setHouseholdAdminError("");
+                if (purpose === "contributions") {
+                    setPlanAccessUntil(expiresAt);
+                    // The login RPC issues one active token per project.
+                    setHouseholdAdmin(null);
+                } else {
+                    setPlanAccessUntil(0);
+                    setHouseholdAdmin({ token: result.token, expiresAt });
+                    setHouseholdAdminError("");
+                }
                 return null;
             }
             if (result.status === "locked") return "인증 시도 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요.";
@@ -653,12 +667,17 @@ export function useCalculator() {
         });
     };
 
-    const setDeficitAllocationEnabled = (enabled: boolean) =>
-        setInputs((prev) => ({ ...prev, allocateDeficitToMembers: enabled }));
-    const saveContributionPlan = (plan: ContributionPlan, slot?: "one" | "two", reprice = false) =>
+    const lockCurrentPlan = () => setPlanAccessUntil(0);
+    const hasCurrentPlanAccess = () => planAccessUntil > Date.now();
+
+    const saveContributionPlan = (plan: ContributionPlan, slot?: "one" | "two", reprice = false) => {
+        if (!slot && !hasCurrentPlanAccess()) return false;
         setInputs(prev => slot
             ? { ...prev, contributionAlternatives: { ...prev.contributionAlternatives, [slot]: plan } }
             : applyContributionPlan(prev, plan, reprice));
+        if (!slot) lockCurrentPlan();
+        return true;
+    };
 
     const changeHouseholdScenario = async (action: HouseholdScenarioAction): Promise<boolean> => {
         if (householdSavePending.current) return false;
@@ -759,9 +778,10 @@ export function useCalculator() {
 
     // Unit Mix Updater - with linked count adjustment for apartments
     const updateUnitAllocation = (allocId: string, field: keyof UnitAllocation, value: number | string) => {
+        const canEditMembers = hasCurrentPlanAccess();
         setInputs((prev) => {
             const targetAlloc = prev.unitAllocations.find(a => a.id === allocId);
-            if (!targetAlloc) return prev;
+            if (!targetAlloc || (targetAlloc.tier !== "General" && !canEditMembers)) return prev;
 
             const unitType = prev.unitTypes.find(u => u.id === targetAlloc.unitTypeId);
             if (field === "count" && (unitType?.category === "APARTMENT" || unitType?.category === "RENTAL")) return prev;
@@ -977,6 +997,7 @@ export function useCalculator() {
     };
 
     const addUnitAllocation = (unitTypeId: string, tier: MemberTier) => {
+        if (tier !== "General" && !hasCurrentPlanAccess()) return;
         setInputs((prev) => {
             const id = `a-${Date.now()}`;
             const newAllocation: UnitAllocation = {
@@ -1036,8 +1057,10 @@ export function useCalculator() {
     };
 
     const deleteUnitAllocation = (id: string) => {
+        const canEditMembers = hasCurrentPlanAccess();
         setInputs((prev) => {
             const targetAllocation = prev.unitAllocations.find((allocation) => allocation.id === id);
+            if (targetAllocation?.tier !== "General" && !canEditMembers) return prev;
             const type = prev.unitTypes.find((unitType) => unitType.id === targetAllocation?.unitTypeId);
             const household = type?.category === "APARTMENT" || type?.category === "RENTAL";
             if (household && targetAllocation?.count !== 0) return prev;
@@ -1140,12 +1163,14 @@ export function useCalculator() {
         updateUnitAllocation,
         updateUnitTypeTotalUnits,
         changeHouseholdScenario,
-        unlockHouseholdAdmin,
+        unlockHouseholdAdmin: (pin: string) => authenticateAdmin(pin, "households"),
+        unlockCurrentPlan: (pin: string) => authenticateAdmin(pin, "contributions"),
+        currentPlanUnlocked: planAccessUntil > 0,
         isHouseholdAdmin: !!householdAdmin,
         householdAdminError,
         isHouseholdSaving,
         isLoaded,
-        setDeficitAllocationEnabled,
+        lockCurrentPlan,
         saveContributionPlan,
         addFundingPlanItem,
         updateFundingPlanItem,

@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatKoreanCurrency, formatKrwEok, formatKrwThousands, parseKoreanMoney } from "@/utils/currency";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { DeficitAllocationSwitch } from "@/components/unit-mix/deficit-allocation-panel";
 
 type MiscIncomeSample = {
     name: string;
@@ -28,7 +27,7 @@ interface IncomeCategorySectionProps {
     unitPricing?: AnalysisResult["unitPricing"];
     onUpdateAllocation: (id: string, field: keyof UnitAllocation, value: number | string) => void;
     isEditMode?: boolean;
-    deficitAllocation?: { enabled: boolean; scope: "first" | "all"; onEnabledChange: (enabled: boolean) => void };
+    deficitAllocation?: { enabled: boolean; scope: "first" | "all"; unlocked: boolean };
     summaryContent?: ReactNode;
     incomeCategoryMetadata?: IncomeCategoryMetadata[];
     onUpdateCategoryTitle?: (id: string, title: string) => void;
@@ -191,6 +190,8 @@ export function IncomeCategorySection({
     onDeleteAllocation,
 }: IncomeCategorySectionProps) {
     const [selectedCategoryId, setSelectedCategoryId] = useState<IncomeCategoryId | null>(null);
+    const canEditRows = isEditMode && (deficitAllocation?.unlocked ||
+        (selectedCategoryId !== "member1" && selectedCategoryId !== "member2"));
     const [detailPanelWidth, setDetailPanelWidth] = useState(500);
     const restoredCategoryRef = useRef(false);
     const layoutRef = useRef<HTMLElement>(null);
@@ -500,7 +501,8 @@ export function IncomeCategorySection({
                         </div>
                         {deficitAllocation && (selectedCategory.id === "member1" || selectedCategory.id === "member2") && (
                             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <DeficitAllocationSwitch {...deficitAllocation} isEditMode={isEditMode} />
+                                <a className="text-xs font-semibold text-emerald-700 underline" href="#contributions" onClick={() => document.querySelector<HTMLDetailsElement>("#contributions")?.setAttribute("open", "")}>분담금 설정</a>
+                                {!deficitAllocation.unlocked && <span className="text-xs text-slate-600">현재안 잠김</span>}
                                 <span className="text-xs text-slate-500">{deficitAllocation.enabled ? (deficitAllocation.scope === "first" ? "1차 조합원만 배분" : "1·2차 조합원 배분") : "기본 단가로 계산 중"}</span>
                             </div>
                         )}
@@ -513,7 +515,7 @@ export function IncomeCategorySection({
                                     <IncomeDetailRow
                                         key={row.allocation.id}
                                         row={row}
-                                        isEditMode={isEditMode}
+                                        isEditMode={canEditRows}
                                         deficitAllocationEnabled={deficitAllocation?.enabled ?? false}
                                         onUpdateAllocation={onUpdateAllocation}
                                         onUpdateUnitTypeName={onUpdateUnitTypeName}
@@ -527,7 +529,7 @@ export function IncomeCategorySection({
                             </div>
                         )}
 
-                        {isEditMode && (
+                        {canEditRows && (
                             <div className="mt-6 border-t border-slate-200 pt-6">
                                 <h5 className="text-xs font-bold text-slate-500 mb-3 uppercase tracking-wider px-1">항목 추가하기</h5>
                                 <div className="grid grid-cols-2 gap-2">

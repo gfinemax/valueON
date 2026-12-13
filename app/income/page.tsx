@@ -5,12 +5,14 @@ import { useCalculator } from "@/hooks/useCalculator";
 import { useSearchIndex } from "@/hooks/useSearchIndex";
 import { UnitMixStats } from "@/components/unit-mix/unit-mix-stats";
 import { DeficitAllocationPanel } from "@/components/unit-mix/deficit-allocation-panel";
+import { CurrentPlanLock } from "@/components/unit-mix/current-plan-lock";
+import { formatKrwEok } from "@/utils/currency";
 import { UnitConfigPanel } from "@/components/unit-mix/unit-config-panel";
 import { IncomeCategorySection } from "@/components/unit-mix/income-category-section";
 import { SearchHeader } from "@/components/search-header";
 import { ManagementHeaderActions } from "@/components/management-header-actions";
 import { useSettings } from "@/components/settings-context";
-import { Settings } from "lucide-react";
+import { ChevronDown, Settings } from "lucide-react";
 
 export default function IncomePage() {
     const [searchQuery, setSearchQuery] = useState("");
@@ -25,8 +27,10 @@ export default function IncomePage() {
         isHouseholdAdmin,
         householdAdminError,
         isHouseholdSaving,
-        setDeficitAllocationEnabled,
         saveContributionPlan,
+        unlockCurrentPlan,
+        lockCurrentPlan,
+        currentPlanUnlocked,
         isLoaded,
         updateIncomeCategoryTitle,
         updateIncomeCategoryNote,
@@ -50,7 +54,7 @@ export default function IncomePage() {
                 actions={
                     <ManagementHeaderActions
                         isEditMode={isEditMode}
-                        onEditModeChange={setIsEditMode}
+                        onEditModeChange={value => { lockCurrentPlan(); setIsEditMode(value); }}
                         addLabel="평형별 배정"
                         onAdd={() => setShowConfig((value) => !value)}
                         addTitle={showConfig ? "평형별 배정 닫기" : "평형별 배정 열기"}
@@ -79,13 +83,27 @@ export default function IncomePage() {
                     />
                 )}
 
-                {isLoaded && <DeficitAllocationPanel
-                    key={String(isEditMode)}
-                    inputs={inputs}
-                    result={result}
-                    isEditMode={isEditMode}
-                    onSave={saveContributionPlan}
-                />}
+                {isLoaded && result.deficitAllocation && (
+                    <details open className="group scroll-mt-16 rounded-xl border bg-white p-3 shadow-sm sm:p-4" id="contributions" onToggle={event => { if (!event.currentTarget.open) lockCurrentPlan(); }}>
+                        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
+                            <span className="flex items-center gap-2 font-bold text-slate-900 sm:text-lg">
+                                조합원 분담금
+                                <span className="rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-600">{currentPlanUnlocked ? "현재안 잠금 해제됨" : "현재안 잠김"}</span>
+                            </span>
+                            <ChevronDown className="transition-transform group-open:rotate-180" size={20} />
+                            <span className="flex w-full flex-wrap gap-x-4 text-sm text-slate-600 group-open:hidden">
+                                <span>추가분담금 <b>{formatKrwEok(result.deficitAllocation.allocatedTotal, 2)}</b></span>
+                                <span>잔여 부족금 <b className="text-amber-800">{formatKrwEok(result.deficitAllocation.remainingDeficit, 2)}</b></span>
+                            </span>
+                        </summary>
+                        <div className="mt-4">
+                            <DeficitAllocationPanel key={String(isEditMode)} inputs={inputs} result={result}
+                                isEditMode={isEditMode} unlocked={currentPlanUnlocked} onSave={saveContributionPlan}
+                                lockControl={<CurrentPlanLock isEditMode={isEditMode} unlocked={currentPlanUnlocked}
+                                    onLock={lockCurrentPlan} onUnlock={unlockCurrentPlan} />} />
+                        </div>
+                    </details>
+                )}
 
                 {/* Income category cards and detail editor */}
                 <IncomeCategorySection
@@ -103,7 +121,7 @@ export default function IncomePage() {
                     deficitAllocation={result.deficitAllocation && {
                         enabled: result.deficitAllocation.enabled,
                         scope: result.deficitAllocation.scope,
-                        onEnabledChange: setDeficitAllocationEnabled,
+                        unlocked: currentPlanUnlocked,
                     }}
                     onAddMiscIncomeItem={addMiscIncomeItem}
                     summaryContent={
