@@ -6,7 +6,7 @@ import type {
     PointerEvent as ReactPointerEvent,
 } from "react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { CostCategory, CostItem, ProjectTarget, UnitAllocation, UnitType } from "@/types";
+import { AnnualOperatingCost, CostCategory, CostItem, ProjectTarget, UnitAllocation, UnitType } from "@/types";
 import { CostCategoryCard, CostCategoryDetails } from "./cost-category-card";
 import { SortableCostCategoryCard } from "./sortable-cost-category-card";
 import { Plus, X } from "lucide-react";
@@ -56,7 +56,7 @@ interface AdvancedInputSectionProps {
     unitAllocations?: UnitAllocation[];
     unitTypes?: UnitType[];
     totalIncome?: number;
-    updateCategoryItem: (catId: string, itemId: string, val: number) => void;
+    updateCategoryItem: (catId: string, itemId: string, val: number | AnnualOperatingCost) => void;
     updateCategoryItemBasis: (catId: string, itemId: string, basis: CostItem['calculationBasis']) => void;
     updateCategoryItemCondition?: (catId: string, itemId: string, allocationId: string, amount: number) => void;
     updateCategoryItemRate: (catId: string, itemId: string, rate: number) => void;

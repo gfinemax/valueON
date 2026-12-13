@@ -3,7 +3,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CostCategoryCard } from "./cost-category-card";
-import { CostCategory, ProjectTarget, UnitAllocation, UnitType, CostItem } from "@/types";
+import { AnnualOperatingCost, CostCategory, ProjectTarget, UnitAllocation, UnitType, CostItem } from "@/types";
 
 interface SortableCostCategoryCardProps {
     category: CostCategory;
@@ -11,7 +11,7 @@ interface SortableCostCategoryCardProps {
     unitAllocations?: UnitAllocation[];
     unitTypes?: UnitType[];
     totalExpense?: number;
-    onUpdateItem: (catId: string, itemId: string, val: number) => void;
+    onUpdateItem: (catId: string, itemId: string, val: number | AnnualOperatingCost) => void;
     onUpdateItemBasis: (catId: string, itemId: string, basis: CostItem['calculationBasis']) => void;
     onUpdateItemCondition?: (catId: string, itemId: string, allocationId: string, amount: number) => void;
     onUpdateItemRate: (catId: string, itemId: string, rate: number) => void;

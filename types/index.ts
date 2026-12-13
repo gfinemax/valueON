@@ -172,7 +172,13 @@ export interface SubItem {
   note?: string; // Memo for sub-item
 }
 
+export interface AnnualOperatingCost {
+  annualWon: number;
+  years: number;
+}
+
 export interface CostItem {
+  operatingCost?: AnnualOperatingCost;
   includeVat?: boolean;
   id: string;
   name: string;

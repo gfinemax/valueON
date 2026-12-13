@@ -19,9 +19,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { calculateCostItemBreakdown, expenseVat } from "@/lib/analysis";
-import { SubItem, ProjectTarget, UnitAllocation, UnitType } from "@/types";
+import { AnnualOperatingCost, SubItem, ProjectTarget, UnitAllocation, UnitType } from "@/types";
 import { MixConditionDialog } from "./mix-condition-dialog";
-import { AcquisitionTaxTemplate, PFInterestTemplate, ManagementFeeTemplate, LandPurchaseTemplate } from "./calculation-templates";
+import { OperatingCostTemplate, AcquisitionTaxTemplate, PFInterestTemplate, ManagementFeeTemplate, LandPurchaseTemplate } from "./calculation-templates";
 
 
 
@@ -171,7 +171,8 @@ export interface CostItemRowProps {
     mixConditions?: Record<string, number>;
     unitAllocations?: UnitAllocation[];
     unitTypes?: UnitType[];
-    onUpdate: (id: string, newAmount: number) => void;
+    onUpdate: (id: string, newAmount: number | AnnualOperatingCost) => void;
+    operatingCost?: AnnualOperatingCost;
     onUpdateBasis: (id: string, basis: 'fixed' | 'per_unit' | 'per_site_pyung' | 'per_site_private' | 'per_site_public' | 'per_floor_pyung' | 'mix_linked' | 'manual_pyeong') => void;
     onUpdateCondition?: (id: string, allocationId: string, amount: number) => void;
     onUpdateRate?: (id: string, rate: number) => void;
@@ -264,7 +265,7 @@ function getBasisLabel(basis: CalculationBasis) {
 }
 
 export function CostItemRow({
-    id, name, amount, calculationBasis, projectTarget,
+    id, name, amount, operatingCost, calculationBasis, projectTarget,
     mixConditions, unitAllocations, unitTypes,
     onUpdate, onUpdateBasis, onUpdateCondition, onUpdateRate, onUpdateArea, onUpdateMemo, onRemove, applicationRate = 100, manualArea = 0, memo,
     includeVat = false, onUpdateVat, subItems = [], onAddSubItem, onUpdateSubItem, onRemoveSubItem, onUpdateSubItemMemo, onUpdateName, onToggleLock,
@@ -280,6 +281,7 @@ export function CostItemRow({
     const [isEditMode, setIsEditMode] = useState(false);
     const [editName, setEditName] = useState(name);
 
+    const [operatingOpen, setOperatingOpen] = useState(false);
     // Template Dialog States
     const [isAcquisitionTaxOpen, setIsAcquisitionTaxOpen] = useState(false);
     const [isPFInterestOpen, setIsPFInterestOpen] = useState(false);
@@ -434,6 +436,14 @@ export function CostItemRow({
 
     const normalizedName = name.replace(/\s/g, "");
     const templateOptions = [
+        {
+            id: "operating",
+            label: "조합운영비",
+            description: "연간 운영비 × 운영 기간",
+            icon: "📅",
+            isRecommended: /운영비/.test(normalizedName),
+            onSelect: () => setOperatingOpen(true),
+        },
         {
             id: "land",
             label: "토지매입",
@@ -621,7 +631,7 @@ export function CostItemRow({
                             <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isBasisMenuOpen ? "rotate-180" : ""}`} />
                         </button>
                     </PopoverTrigger>
-                    <PopoverContent className="w-64 p-1.5" side="bottom" align="start">
+                    <PopoverContent className="max-h-[var(--radix-popover-content-available-height)] w-64 overflow-y-auto p-1.5" side="bottom" align="start">
                         <div className="px-2 py-1.5 text-[11px] font-semibold text-slate-400">
                             계산 기준
                         </div>
@@ -872,6 +882,11 @@ export function CostItemRow({
             </div>
 
 
+            {operatingCost && calculationBasis === "fixed" && (
+                <p className="text-xs font-medium text-blue-700">
+                    연 {formatKrwMan(operatingCost.annualWon)} × {operatingCost.years}년 = {formatKrwMan(amount)}
+                </p>
+            )}
             <CalculationMemo name={name} value={memo} locked={isLocked}
                 onChange={onUpdateMemo && (text => onUpdateMemo(id, text))} />
 
@@ -922,6 +937,12 @@ export function CostItemRow({
                 </div>
             )}
 
+            {operatingOpen && !isLocked && (
+                <OperatingCostTemplate name={name} initial={operatingCost} applicationRate={applicationRate}
+                    includeVat={includeVat} hasChildren={subItems.length > 0}
+                    onClose={() => setOperatingOpen(false)}
+                    onApply={params => onUpdate(id, params)} />
+            )}
             {/* Template Dialogs */}
             <AcquisitionTaxTemplate
                 open={isAcquisitionTaxOpen}

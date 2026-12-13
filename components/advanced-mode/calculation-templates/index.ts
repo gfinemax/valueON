@@ -8,3 +8,4 @@ export type { ManagementFeeParams } from './management-fee-template';
 export type { LandPurchaseParams } from './land-purchase-template';
 
 
+export { OperatingCostTemplate } from "./operating-cost-template";

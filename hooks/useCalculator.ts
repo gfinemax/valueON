@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
-import { AnalysisInputs, CostCategory, CostItem, FundingCategory, FundingPlanItem, HouseholdScenarioAction, MemberTier, UnitAllocation, UnitType } from "@/types";
+import { AnnualOperatingCost, AnalysisInputs, CostCategory, CostItem, FundingCategory, FundingPlanItem, HouseholdScenarioAction, MemberTier, UnitAllocation, UnitType } from "@/types";
 import { applyHouseholdPresetToInputs, snapshotHouseholds, updateHouseholdScenario } from "@/lib/household-allocation";
 import { applyContributionPlan, currentContributionPlan, planMemberRate } from "@/lib/contribution-plan";
 import type { CommercialSale, ContributionPlan } from "@/types";
@@ -462,7 +462,7 @@ export function useCalculator() {
         }));
     };
 
-    const updateCategoryItem = (categoryId: string, itemId: string, newValue: number) => {
+    const updateCategoryItem = (categoryId: string, itemId: string, newValue: number | AnnualOperatingCost) => {
         setInputs((prev) => {
             if (isItemLocked(prev.advancedCategories, categoryId, itemId)) return prev;
 
@@ -472,7 +472,12 @@ export function useCalculator() {
                     ...cat,
                     items: cat.items.map((item) => {
                         if (item.id !== itemId) return item;
-                        return { ...item, amount: newValue };
+                        if (typeof newValue !== "number") {
+                            if (item.subItems?.length) return item;
+                            return { ...item, amount: newValue.annualWon * newValue.years,
+                                operatingCost: newValue, calculationBasis: "fixed" as const };
+                        }
+                        return item.amount === newValue ? item : { ...item, amount: newValue, operatingCost: undefined };
                     }),
                 };
             });
@@ -490,7 +495,7 @@ export function useCalculator() {
                     ...cat,
                     items: cat.items.map((item) => {
                         if (item.id !== itemId) return item;
-                        return { ...item, calculationBasis: basis };
+                        return { ...item, calculationBasis: basis, operatingCost: basis === "fixed" ? item.operatingCost : undefined };
                     }),
                 };
             });
@@ -604,7 +609,7 @@ export function useCalculator() {
                         ];
                         const newTotal = newSubItems.reduce((sum, sub) => sum + sub.amount, 0);
 
-                        return { ...item, subItems: newSubItems, amount: newTotal, calculationBasis: 'fixed' as const }; // Force fixed when using sub-items
+                        return { ...item, subItems: newSubItems, amount: newTotal, operatingCost: undefined, calculationBasis: 'fixed' as const }; // Force fixed when using sub-items
                     }),
                 };
             });

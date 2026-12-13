@@ -16,7 +16,7 @@ import {
     DialogTitle,
     DialogTrigger,
 } from "@/components/ui/dialog";
-import { CostCategory, CostItem, ProjectTarget, UnitAllocation, UnitType } from "@/types";
+import { AnnualOperatingCost, CostCategory, CostItem, ProjectTarget, UnitAllocation, UnitType } from "@/types";
 
 import { SortableCostItemRow } from "./sortable-cost-item-row";
 import {
@@ -47,7 +47,7 @@ interface CostCategoryDetailsProps {
     projectTarget: ProjectTarget;
     unitAllocations?: UnitAllocation[];
     unitTypes?: UnitType[];
-    onUpdateItem: (catId: string, itemId: string, val: number) => void;
+    onUpdateItem: (catId: string, itemId: string, val: number | AnnualOperatingCost) => void;
     onUpdateItemBasis: (catId: string, itemId: string, basis: CostItem['calculationBasis']) => void;
     onUpdateItemCondition?: (catId: string, itemId: string, allocationId: string, amount: number) => void;
     onUpdateItemRate: (catId: string, itemId: string, rate: number) => void;
@@ -168,6 +168,7 @@ export function CostCategoryDetails({
                                 id={item.id}
                                 name={item.name}
                                 amount={item.amount}
+                                operatingCost={item.operatingCost}
                                 calculationBasis={item.calculationBasis}
                                 mixConditions={item.mixConditions}
                                 projectTarget={projectTarget}
