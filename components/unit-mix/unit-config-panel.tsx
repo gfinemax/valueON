@@ -52,12 +52,16 @@ function SupplyAreaInput({ type, onChange }: { type: UnitType; onChange: (area: 
     );
 }
 
-export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentReview, onChange }: {
+export function UnitConfigPanel({ inputs, visible, adjustmentOpen, canManage, isSaving, error, onAuthorize, onAdjustmentReview, onChange }: {
     inputs: AnalysisInputs;
     visible: boolean;
     adjustmentOpen: boolean;
+    canManage: boolean;
+    isSaving: boolean;
+    error: string;
+    onAuthorize: () => void;
     onAdjustmentReview: () => void;
-    onChange: (action: HouseholdScenarioAction) => void;
+    onChange: (action: HouseholdScenarioAction) => Promise<boolean>;
 }) {
     const { activeId, plans } = getHouseholdScenarios(inputs);
     const [selected, setSelected] = useState<HouseholdScenarioId>(activeId);
@@ -66,7 +70,8 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentR
     const [confirmation, setConfirmation] = useState<"preset" | "apply" | null>(null);
     const [notice, setNotice] = useState("");
     const saved = plans[selected];
-    const draft = drafts[selected];
+    const draft = canManage ? drafts[selected] : undefined;
+    const canEdit = canManage && !isSaving && !saved.locked;
     const plan = draft ?? saved;
     const totals = summarize(plan);
     const currentSnapshot = snapshotHouseholds(inputs);
@@ -84,7 +89,7 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentR
         setNotice("");
     };
     const edit = (next: HouseholdScenario) => {
-        if (!saved.locked) setDraft(next);
+        if (canEdit) setDraft(next);
     };
     const changeTable = (update: (value: AnalysisInputs) => AnalysisInputs) =>
         edit({ ...plan, ...snapshotHouseholds(update({ ...inputs, unitTypes: plan.unitTypes, unitAllocations: plan.unitAllocations })) });
@@ -95,15 +100,15 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentR
     const matchingRental = (type: UnitType) => rentals.find((rental) => rental.id === householdRentalId(type.id));
     const extraRentals = rentals.filter((rental) => !apartments.some((type) => matchingRental(type)?.id === rental.id));
     const showGeneral = totals.general > 0;
-    const renderArea = (type: UnitType) => saved.locked ? number.format(type.supplyArea) : (
+    const renderArea = (type: UnitType) => !canEdit ? number.format(type.supplyArea) : (
         <SupplyAreaInput key={selected + type.id} type={type}
             onChange={(area) => changeTable((data) => updateHouseholdSupplyArea(data, type.id, area))} />
     );
-    const apply = () => {
+    const apply = async () => {
+        if (!canManage || isSaving) return;
         if (confirmation === "preset") {
             edit({ ...plan, ...snapshotHouseholds(applyHouseholdPresetToInputs(inputs)), usePresetPrices: true });
-        } else if (!draft) {
-            onChange({ type: "apply", id: selected });
+        } else if (!draft && await onChange({ type: "apply", id: selected })) {
             setNotice(saved.name + "을 계산에 적용했습니다.");
         }
         setConfirmation(null);
@@ -129,6 +134,13 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentR
                 <p className="text-sm text-slate-600">계산 적용 중 <strong>{activePlan.name}</strong> · {number.format(current.total)}세대
                     {!activeMatchesSaved && " · 저장본과 다름"}</p>
             </div>
+            {!canManage && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+                    <p>세대 배분안을 변경하려면 관리자 인증이 필요합니다.</p>
+                    <Button type="button" variant="outline" size="sm" onClick={onAuthorize}>관리자 인증</Button>
+                </div>
+            )}
+            {error && <p role="alert" className="mb-4 text-sm text-destructive">{error}</p>}
             <Tabs.Root value={selected} onValueChange={(value) => {
                 const id = ids.find((item) => item === value);
                 if (id) selectPlan(id);
@@ -138,7 +150,7 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentR
                         <Tabs.Trigger key={id} value={id}
                             className="min-h-11 min-w-0 rounded-md px-2 py-2 text-center text-sm font-semibold text-slate-700 hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 data-[state=active]:bg-slate-800 data-[state=active]:text-white">
                             <span className="block truncate" title={plans[id].name}>{plans[id].name}</span>
-                            {(drafts[id] || id === activeId) && <span className="block text-xs">{drafts[id] ? "미저장" : "계산 적용 중"}</span>}
+                            {((canManage && drafts[id]) || id === activeId) && <span className="block text-xs">{canManage && drafts[id] ? "미저장" : "계산 적용 중"}</span>}
                         </Tabs.Trigger>
                     ))}
                 </Tabs.List>
@@ -150,19 +162,22 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentR
                         {showGeneral && <span>일반분양 {number.format(totals.general)}세대</span>}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                        {selected !== "baseline" && !saved.locked && (
+                        {selected !== "baseline" && canEdit && (
                             <Input value={plan.name} maxLength={30} aria-label="배분안 이름" className="w-40"
                                 onChange={(event) => edit({ ...plan, name: event.target.value })} />
                         )}
-                        <Button type="button" variant="outline" size="sm" disabled={!!draft}
-                            onClick={() => {
-                                onChange({ type: "lock", id: selected, locked: !saved.locked });
-                                setNotice(saved.locked ? "잠금을 해제했습니다." : "배분안을 잠갔습니다.");
-                            }}>
-                            {saved.locked ? <Lock aria-hidden /> : <LockOpen aria-hidden />}
-                            {saved.locked ? "잠금 해제" : "잠그기"}
-                        </Button>
-                        {!saved.locked && (
+                        {canManage && (
+                            <Button type="button" variant="outline" size="sm" disabled={!!draft || isSaving}
+                                onClick={async () => {
+                                    if (await onChange({ type: "lock", id: selected, locked: !saved.locked })) {
+                                        setNotice(saved.locked ? "잠금을 해제했습니다." : "배분안을 잠갔습니다.");
+                                    }
+                                }}>
+                                {saved.locked ? <Lock aria-hidden /> : <LockOpen aria-hidden />}
+                                {saved.locked ? "잠금 해제" : "잠그기"}
+                            </Button>
+                        )}
+                        {canEdit && (
                             <>
                                 <select aria-label="복사할 배분안" className="h-8 max-w-36 rounded-md border bg-white px-2 text-sm"
                                     value={copyFrom} onChange={(event) => setCopyFrom(event.target.value as HouseholdScenarioId)}>
@@ -237,20 +252,23 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentR
                     </div>
                     <p className="text-sm text-slate-600">전체 세대수와 평형별 배정은 상단의 세대수 조정에서 변경할 수 있습니다.</p>
                     {plan.usePresetPrices && <p className="text-sm text-slate-600">계산에 적용하면 제공 배분표의 평당가도 반영됩니다.</p>}
-                    <div className="flex flex-wrap items-center gap-2">
-                        {draft && <Button type="button" variant="ghost" size="sm" onClick={() => setDraft()}>변경 취소</Button>}
-                        <Button type="button" variant="outline" size="sm" disabled={!draft || saved.locked || !plan.name.trim()}
-                            onClick={() => {
-                                onChange({ type: "save", id: selected, plan });
-                                setDraft();
-                                setNotice(plan.name.trim() + "을 저장했습니다.");
-                            }}>저장</Button>
-                        <Button type="button" size="sm" disabled={!!draft} onClick={() => setConfirmation("apply")}>계산에 적용</Button>
-                        <span className="text-sm text-slate-600" role="status">{draft ? "저장 후 계산에 적용할 수 있습니다." : notice}</span>
-                    </div>
+                    {canManage && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            {draft && <Button type="button" variant="ghost" size="sm" disabled={isSaving} onClick={() => setDraft()}>변경 취소</Button>}
+                            <Button type="button" variant="outline" size="sm" disabled={!draft || !canEdit || !plan.name.trim()}
+                                onClick={async () => {
+                                    if (await onChange({ type: "save", id: selected, plan })) {
+                                        setDraft();
+                                        setNotice(plan.name.trim() + "을 저장했습니다.");
+                                    }
+                                }}>저장</Button>
+                            <Button type="button" size="sm" disabled={!!draft || isSaving} onClick={() => setConfirmation("apply")}>계산에 적용</Button>
+                            <span className="text-sm text-slate-600" role="status">{isSaving ? "서버에 저장 중입니다." : draft ? "저장 후 계산에 적용할 수 있습니다." : notice}</span>
+                        </div>
+                    )}
                 </Tabs.Content>
             </Tabs.Root>
-            <Dialog open={confirmation !== null} onOpenChange={(open) => { if (!open) setConfirmation(null); }}>
+            <Dialog open={canManage && confirmation !== null} onOpenChange={(open) => { if (!open) setConfirmation(null); }}>
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>{confirmation === "preset" ? "제공 배분표로 교체" : saved.name + " 계산에 적용"}</DialogTitle>
@@ -276,7 +294,7 @@ export function UnitConfigPanel({ inputs, visible, adjustmentOpen, onAdjustmentR
                     </DialogHeader>
                     <DialogFooter>
                         <Button type="button" variant="outline" onClick={() => setConfirmation(null)}>취소</Button>
-                        <Button type="button" onClick={apply}>{confirmation === "preset" ? "배분표 불러오기" : "적용"}</Button>
+                        <Button type="button" disabled={isSaving} onClick={apply}>{confirmation === "preset" ? "배분표 불러오기" : "적용"}</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

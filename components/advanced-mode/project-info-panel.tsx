@@ -49,7 +49,6 @@ export function ProjectInfoPanel({ projectTarget, onUpdate }: ProjectInfoPanelPr
     const handleSave = () => {
         const landArea = parseFloat(editValues.totalLandArea.replace(/,/g, '')) || 0;
         const floorArea = parseFloat(editValues.totalFloorArea.replace(/,/g, '')) || 0;
-        const households = parseInt(editValues.totalHouseholds.replace(/,/g, ''), 10) || 0;
         const privateLandArea = parseFloat(editValues.privateLandArea.replace(/,/g, '')) || 0;
         const publicLandArea = parseFloat(editValues.publicLandArea.replace(/,/g, '')) || 0;
 
@@ -58,9 +57,6 @@ export function ProjectInfoPanel({ projectTarget, onUpdate }: ProjectInfoPanelPr
         }
         if (floorArea !== projectTarget.totalFloorArea) {
             onUpdate('totalFloorArea', floorArea);
-        }
-        if (households !== projectTarget.totalHouseholds) {
-            onUpdate('totalHouseholds', households);
         }
         if (privateLandArea !== (projectTarget.privateLandArea || 0)) {
             onUpdate('privateLandArea', privateLandArea);
@@ -143,6 +139,7 @@ export function ProjectInfoPanel({ projectTarget, onUpdate }: ProjectInfoPanelPr
                                 <Input
                                     type="text"
                                     value={editValues[item.key]}
+                                    readOnly={item.key === "totalHouseholds"}
                                     onChange={(e) => {
                                         const raw = e.target.value.replace(/[^0-9.]/g, '');
                                         setEditValues(prev => ({ ...prev, [item.key]: raw }));
@@ -151,6 +148,7 @@ export function ProjectInfoPanel({ projectTarget, onUpdate }: ProjectInfoPanelPr
                                 />
                                 <span className="w-10 shrink-0 text-sm font-medium">{item.unit}</span>
                             </div>
+                            {item.key === "totalHouseholds" && <p className="mt-1 text-xs">수입 관리의 세대수 조정에서 관리자 인증 후 변경할 수 있습니다.</p>}
                         </div>
                     ))}
 

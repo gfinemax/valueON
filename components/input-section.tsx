@@ -112,7 +112,7 @@ export function InputSection({ inputs, updateInput }: InputSectionProps) {
                         <Input
                             type="number"
                             value={inputs.projectTarget.totalHouseholds}
-                            onChange={(e) => handleNumberChange("projectTarget", "totalHouseholds", e.target.value)}
+                            readOnly
                             className="text-right bg-slate-50"
                         />
                     </div>

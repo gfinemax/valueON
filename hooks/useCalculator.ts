@@ -1,6 +1,6 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { AnalysisInputs, CostCategory, CostItem, FundingCategory, FundingPlanItem, HouseholdScenarioAction, MemberTier, UnitAllocation, UnitType } from "@/types";
-import { applyHouseholdPresetToInputs, updateHouseholdScenario } from "@/lib/household-allocation";
+import { applyHouseholdPresetToInputs, snapshotHouseholds, updateHouseholdScenario } from "@/lib/household-allocation";
 import { defaultValues } from "@/constants/defaultValues";
 import { calculateAnalysisResult } from "@/lib/analysis";
 import { recommendCalculationBasis } from "@/utils/calculation-basis";
@@ -13,6 +13,21 @@ const REMOTE_PROJECT_ID = process.env.NEXT_PUBLIC_VALUEON_PROJECT_ID || "default
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const SUPABASE_TABLE = process.env.NEXT_PUBLIC_SUPABASE_PROJECTS_TABLE || "valueon_projects";
+type HouseholdAdminSession = { token: string; expiresAt: number };
+
+async function householdAdminRequest<T>(endpoint: "login" | "save", body: object): Promise<T> {
+    const config = getSupabaseConfig();
+    const headers = getSupabaseHeaders(true);
+    if (!config || !headers || config.table !== "valueon_projects") throw new Error("Household admin storage unavailable");
+    const response = await fetch(`${config.url}/rest/v1/rpc/valueon_household_admin_${endpoint}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ...body, p_project_id: REMOTE_PROJECT_ID }),
+        cache: "no-store",
+    });
+    if (!response.ok) throw new Error("Household admin request failed");
+    return response.json() as Promise<T>;
+}
 
 type PersistedCalculatorData = {
     version?: number;
@@ -257,6 +272,35 @@ function isItemLocked(categories: CostCategory[], categoryId: string, itemId: st
 export function useCalculator() {
     const [inputs, setInputs] = useState<AnalysisInputs>(defaultValues);
     const [isLoaded, setIsLoaded] = useState(false);
+    const [householdAdmin, setHouseholdAdmin] = useState<HouseholdAdminSession | null>(null);
+    const [householdAdminError, setHouseholdAdminError] = useState("");
+    const [isHouseholdSaving, setIsHouseholdSaving] = useState(false);
+    const householdSavePending = useRef(false);
+    const remoteHouseholdSnapshot = useRef<Partial<AnalysisInputs> | null>(null);
+
+    useEffect(() => {
+        if (!householdAdmin) return;
+        const timeout = window.setTimeout(() => setHouseholdAdmin(null), Math.max(0, householdAdmin.expiresAt - Date.now()));
+        return () => window.clearTimeout(timeout);
+    }, [householdAdmin]);
+
+    const unlockHouseholdAdmin = async (pin: string): Promise<string | null> => {
+        if (!/^[0-9]{4}$/.test(pin)) return "숫자 4자리를 입력해 주세요.";
+        try {
+            const result = await householdAdminRequest<{ status: string; token?: string; expires_at?: string }>("login", { p_pin: pin });
+            const expiresAt = Date.parse(result.expires_at ?? "");
+            if (result.status === "ok" && result.token && expiresAt > Date.now()) {
+                setHouseholdAdmin({ token: result.token, expiresAt });
+                setHouseholdAdminError("");
+                return null;
+            }
+            if (result.status === "locked") return "인증 시도 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요.";
+            if (result.status === "unconfigured") return "이 프로젝트에 관리자 PIN이 설정되어 있지 않습니다.";
+            return "PIN이 일치하지 않습니다.";
+        } catch {
+            return "관리자 인증 서버에 연결할 수 없습니다. 서버 설정과 네트워크를 확인해 주세요.";
+        }
+    };
 
     useEffect(() => {
         let cancelled = false;
@@ -268,6 +312,7 @@ export function useCalculator() {
                 const remoteSaved = await loadRemoteData();
                 if (remoteSaved && remoteSaved !== "not-found") {
                     if (!cancelled) {
+                        remoteHouseholdSnapshot.current = remoteSaved.inputs ?? null;
                         setInputs(normalizePersistedData(remoteSaved));
                         setIsLoaded(true);
                     }
@@ -328,9 +373,18 @@ export function useCalculator() {
     }, [inputs, isLoaded]);
 
     const resetData = () => {
-        if (confirm("모든 데이터를 초기값으로 되돌리시겠습니까? 입력한 내용이 모두 사라집니다.")) {
-            setInputs(defaultValues);
-            localStorage.removeItem(STORAGE_KEY);
+        if (confirm("세대 배분 정보를 유지하고 나머지 데이터를 초기값으로 되돌리시겠습니까?")) {
+            setInputs((previous) => {
+                const households = snapshotHouseholds(previous);
+                const defaults = snapshotHouseholds(defaultValues);
+                return {
+                    ...defaultValues,
+                    projectTarget: { ...defaultValues.projectTarget, totalHouseholds: previous.projectTarget.totalHouseholds },
+                    householdScenarios: previous.householdScenarios,
+                    unitTypes: [...households.unitTypes, ...defaultValues.unitTypes.filter((type) => !defaults.unitTypes.includes(type))],
+                    unitAllocations: [...households.unitAllocations, ...defaultValues.unitAllocations.filter((allocation) => !defaults.unitAllocations.includes(allocation))],
+                };
+            });
             LEGACY_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
         }
     };
@@ -341,6 +395,7 @@ export function useCalculator() {
         field: string,
         value: number | boolean | CostCategory[] | UnitAllocation[]
     ) => {
+        if (section === "projectTarget" && field === "totalHouseholds") return;
         setInputs((prev) => {
             const next = {
                 ...prev,
@@ -620,14 +675,54 @@ export function useCalculator() {
     const setDeficitAllocationEnabled = (enabled: boolean) =>
         setInputs((prev) => ({ ...prev, allocateDeficitToMembers: enabled }));
 
-    const changeHouseholdScenario = (action: HouseholdScenarioAction) =>
-        setInputs((previous) => updateHouseholdScenario(previous, action));
+    const changeHouseholdScenario = async (action: HouseholdScenarioAction): Promise<boolean> => {
+        if (householdSavePending.current) return false;
+        if (!householdAdmin || householdAdmin.expiresAt <= Date.now()) {
+            setHouseholdAdmin(null);
+            setHouseholdAdminError("관리자 인증 후 다시 시도해 주세요.");
+            return false;
+        }
+        const next = updateHouseholdScenario(inputs, action);
+        if (next === inputs) return false;
+        householdSavePending.current = true;
+        setIsHouseholdSaving(true);
+        setHouseholdAdminError("");
+        try {
+            const status = await householdAdminRequest<string>("save", {
+                p_token: householdAdmin.token,
+                p_previous: remoteHouseholdSnapshot.current ?? inputs,
+                p_data: next,
+                p_version: PERSISTED_DATA_VERSION,
+                p_activate: action.type === "apply",
+            });
+            if (status === "ok") {
+                remoteHouseholdSnapshot.current = action.type === "apply" ? next : {
+                    ...(remoteHouseholdSnapshot.current ?? inputs),
+                    householdScenarios: next.householdScenarios,
+                };
+                setInputs((previous) => updateHouseholdScenario(previous, action));
+                return true;
+            }
+            if (status === "expired") setHouseholdAdmin(null);
+            setHouseholdAdminError(status === "conflict"
+                ? "다른 곳에서 세대 배분안이 변경되었습니다. 최신 데이터를 불러온 뒤 다시 시도해 주세요."
+                : status === "expired" ? "관리자 인증이 만료되었습니다. PIN을 다시 입력해 주세요."
+                    : "세대 배분안을 저장할 수 없습니다.");
+            return false;
+        } catch {
+            setHouseholdAdminError("서버에 세대 배분안을 저장할 수 없습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
+            return false;
+        } finally {
+            householdSavePending.current = false;
+            setIsHouseholdSaving(false);
+        }
+    };
 
     // Update unit type total units and redistribute allocations proportionally
     const updateUnitTypeTotalUnits = (unitTypeId: string, newTotal: number) => {
         setInputs((prev) => {
             const unitType = prev.unitTypes.find(u => u.id === unitTypeId);
-            if (!unitType) return prev;
+            if (!unitType || unitType.category === "APARTMENT" || unitType.category === "RENTAL") return prev;
 
             const oldTotal = unitType.totalUnits || 0;
             if (oldTotal === 0 || newTotal === oldTotal) {
@@ -683,6 +778,7 @@ export function useCalculator() {
             if (!targetAlloc) return prev;
 
             const unitType = prev.unitTypes.find(u => u.id === targetAlloc.unitTypeId);
+            if (field === "count" && (unitType?.category === "APARTMENT" || unitType?.category === "RENTAL")) return prev;
 
             // For non-count fields or rental units, just update directly
             if (field !== 'count' || !unitType || unitType.category === 'RENTAL' || !unitType.totalUnits) {
@@ -956,8 +1052,11 @@ export function useCalculator() {
     const deleteUnitAllocation = (id: string) => {
         setInputs((prev) => {
             const targetAllocation = prev.unitAllocations.find((allocation) => allocation.id === id);
+            const type = prev.unitTypes.find((unitType) => unitType.id === targetAllocation?.unitTypeId);
+            const household = type?.category === "APARTMENT" || type?.category === "RENTAL";
+            if (household && targetAllocation?.count !== 0) return prev;
             const unitAllocations = prev.unitAllocations.filter((allocation) => allocation.id !== id);
-            const shouldRemoveUnitType = targetAllocation
+            const shouldRemoveUnitType = !household && targetAllocation
                 && !defaultUnitTypeIds.has(targetAllocation.unitTypeId)
                 && !unitAllocations.some((allocation) => allocation.unitTypeId === targetAllocation.unitTypeId);
 
@@ -1055,6 +1154,10 @@ export function useCalculator() {
         updateUnitAllocation,
         updateUnitTypeTotalUnits,
         changeHouseholdScenario,
+        unlockHouseholdAdmin,
+        isHouseholdAdmin: !!householdAdmin,
+        householdAdminError,
+        isHouseholdSaving,
         isLoaded,
         setDeficitAllocationEnabled,
         addFundingPlanItem,

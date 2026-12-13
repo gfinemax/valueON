@@ -6,6 +6,7 @@ import { useSearchIndex } from "@/hooks/useSearchIndex";
 import { UnitMixStats } from "@/components/unit-mix/unit-mix-stats";
 import { DeficitAllocationPanel } from "@/components/unit-mix/deficit-allocation-panel";
 import { UnitConfigPanel } from "@/components/unit-mix/unit-config-panel";
+import { HouseholdAdminPinDialog } from "@/components/unit-mix/household-admin-pin-dialog";
 import { IncomeCategorySection } from "@/components/unit-mix/income-category-section";
 import { SearchHeader } from "@/components/search-header";
 import { ManagementHeaderActions } from "@/components/management-header-actions";
@@ -18,12 +19,17 @@ export default function IncomePage() {
     const [searchQuery, setSearchQuery] = useState("");
     const [showConfig, setShowConfig] = useState(false);
     const [showAdjustment, setShowAdjustment] = useState(false);
+    const [authorizeSettings, setAuthorizeSettings] = useState(false);
     const { isEditMode, setIsEditMode } = useSettings();
 
     const {
         inputs,
         updateUnitAllocation,
         changeHouseholdScenario,
+        unlockHouseholdAdmin,
+        isHouseholdAdmin,
+        householdAdminError,
+        isHouseholdSaving,
         setDeficitAllocationEnabled,
         isLoaded,
         updateIncomeCategoryTitle,
@@ -39,7 +45,10 @@ export default function IncomePage() {
     const searchResults = groupedSearch(searchQuery);
 
     return (
-        <Dialog open={showAdjustment} onOpenChange={setShowAdjustment}>
+        <Dialog open={showAdjustment} onOpenChange={(open) => {
+            if (!open) setAuthorizeSettings(false);
+            setShowAdjustment(open);
+        }}>
             <main className="min-h-screen bg-background pt-14">
                 {/* Header with Search and Settings */}
                 <SearchHeader
@@ -58,8 +67,8 @@ export default function IncomePage() {
                             secondaryActions={
                                 <DialogTrigger asChild>
                                     <Button type="button" variant="outline" className="rounded-full px-2.5 text-xs font-bold"
-                                        disabled={!isEditMode || !isLoaded} aria-label="세대수 조정"
-                                        title={isEditMode ? "세대수 조정" : "편집 모드에서 세대수를 조정할 수 있습니다"}>
+                                        disabled={!isEditMode || !isLoaded || isHouseholdSaving} aria-label="세대수 조정"
+                                        title={isEditMode ? "세대수 조정 · 관리자 인증 필요" : "편집 모드에서 세대수를 조정할 수 있습니다"}>
                                         <ArrowRightLeft aria-hidden />
                                         <span>세대수 조정</span>
                                     </Button>
@@ -80,13 +89,30 @@ export default function IncomePage() {
                         <UnitConfigPanel
                             inputs={inputs}
                             visible={isEditMode && showConfig}
-                            adjustmentOpen={showAdjustment}
+                            adjustmentOpen={showAdjustment && isHouseholdAdmin && !authorizeSettings}
+                            canManage={isHouseholdAdmin}
+                            isSaving={isHouseholdSaving}
+                            error={householdAdminError}
+                            onAuthorize={() => {
+                                setAuthorizeSettings(true);
+                                setShowAdjustment(true);
+                            }}
                             onAdjustmentReview={() => {
                                 setShowConfig(true);
                                 setShowAdjustment(false);
                             }}
                             onChange={changeHouseholdScenario}
                         />
+                    )}
+                    {showAdjustment && !isHouseholdAdmin && (
+                        <HouseholdAdminPinDialog onUnlock={async (pin) => {
+                            const error = await unlockHouseholdAdmin(pin);
+                            if (!error && authorizeSettings) {
+                                setAuthorizeSettings(false);
+                                setShowAdjustment(false);
+                            }
+                            return error;
+                        }} />
                     )}
 
                     <DeficitAllocationPanel
